@@ -1,0 +1,7 @@
+# The engine's determinism bans for game code, which `cargo lint` enforces.
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "iteration order is not deterministic; use Vec or BTreeMap" },
+    { path = "std::collections::HashSet", reason = "iteration order is not deterministic; use Vec or BTreeSet" },
+    { path = "std::time::Instant", reason = "game time is the frame count times DT; only `play` reads a clock" },
+    { path = "std::time::SystemTime", reason = "game time is the frame count times DT; only `play` reads a clock" },
+]

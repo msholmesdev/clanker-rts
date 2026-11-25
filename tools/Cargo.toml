@@ -1,0 +1,23 @@
+[package]
+name = "tools"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# `cargo sim` runs `sim` and `cargo play` runs `play`, each the engine's tool for
+# this game. Neither holds a test.
+[[bin]]
+name = "sim"
+test = false
+
+[[bin]]
+name = "play"
+test = false
+
+[dependencies]
+rts.workspace = true
+sim.workspace = true
+play.workspace = true
+
+[lints]
+workspace = true
