@@ -156,7 +156,7 @@ fn the_recruit_button_buys_a_squad_that_walks_out_of_the_gate_and_greys_when_sho
     });
     let before = ids(&world, Team::Blue);
     let pistol = hud::button(&world, Action::Recruit { kind: Kind::Pistolero });
-    assert!(pistol.enabled && pistol.label == "$100", "{pistol:?}");
+    assert!(pistol.enabled && pistol.label == "100", "{pistol:?}");
     let p = (pistol.rect.x as i32 + 8, pistol.rect.y as i32 + 8);
     let events = click(&mut world, p, false);
     assert_eq!(world.economy.money(Team::Blue), 120);

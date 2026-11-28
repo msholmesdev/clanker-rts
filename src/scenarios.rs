@@ -10,7 +10,7 @@ use crate::view::{self, mirror};
 use crate::World;
 
 /// Every start `build` knows.
-pub const NAMES: [&str; 8] = ["match", "skirmish", "cover", "path", "crowd", "claim", "siege", "dynamite"];
+pub const NAMES: [&str; 9] = ["match", "skirmish", "cover", "path", "crowd", "claim", "siege", "dynamite", "wagons"];
 
 /// Sets up the start `name` on a world that has its terrain and nothing else.
 pub fn build(world: &mut World, name: &str) {
@@ -94,6 +94,18 @@ pub fn build(world: &mut World, name: &str) {
             world.spawn(Team::Red, Kind::Rifleman, fence + vec2(0.0, 9.0));
             world.spawn(Team::Blue, Kind::Dynamiter, fence + vec2(0.0, -62.0));
             world.control.camera = view::centered_on(fence + vec2(0.0, -20.0));
+        }
+        "wagons" => {
+            // In the open of the skirmish: a blue gun wagon and Gatling to the
+            // west, two squads of red riflemen and one of pistoleros to the east,
+            // 110 to 150 off, the Gatling out of range.
+            let at = vec2(568.0, 728.0);
+            world.spawn(Team::Blue, Kind::Gunner, at + vec2(-60.0, -20.0));
+            world.spawn(Team::Blue, Kind::Gatling, at + vec2(-80.0, 24.0));
+            world.spawn(Team::Red, Kind::Rifleman, at + vec2(50.0, -24.0));
+            world.spawn(Team::Red, Kind::Rifleman, at + vec2(60.0, 20.0));
+            world.spawn(Team::Red, Kind::Pistolero, at + vec2(40.0, 0.0));
+            world.control.camera = view::centered_on(at);
         }
         other => panic!("no start `{other}`: the starts are title, {}", NAMES.join(", ")),
     }

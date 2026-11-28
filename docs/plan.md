@@ -2,10 +2,10 @@
 
 ## Status
 
-Written by session 3, 2026-11-28. Read this first, then the milestone in hand.
+Written by session 4, 2026-11-28. Read this first, then the milestone in hand.
 
-- Milestone in hand: **M4, wagons**. Nothing of it is built.
-- M1, M2 and M3 are done: see "M1 as built", "M2 as built" and "M3 as built" below for what each left and how it is checked.
+- Milestone in hand: **M5, the computer opponent**. Nothing of it is built.
+- M1 to M4 are done: see "M1 as built" to "M4 as built" below for what each left and how it is checked.
 - Known wrong or thin: see "Open" at the end of each "as built".
 
 ## The game
@@ -38,7 +38,14 @@ Decided in session 3:
 - A throw order (`Order::Throw { at, left }`) is a stick from each man the squad had when it was given; then it is done. A right-click on an enemy is the attack order, and dynamiters attack by throwing at the squad's middle; on the fort, the siege, thrown just inside the wall facing them.
 - The Throw button toggles aiming; the next left click in the view is the spot (Shift queues), a right click or Stop puts it away, and losing the last selected dynamiter does too. Aiming shows a banner, a crosshair and the blast's reach at the pointer.
 - Combat is timed by `World.clock`, the steps of play, which stands still behind the title, the pause and the end, so a fuse waits out a pause. `tick` still runs everything else.
-- The panel: money at 258, recruit buttons from 300 a kind, 36 apart, Stop and Throw stacked at 412.
+- The panel: money at 258, recruit buttons from 300 a kind, 36 apart, Stop and Throw stacked at 412. (Moved in session 4.)
+
+Decided in session 4:
+
+- A wagon is a squad of one `Man`, the wagon: its `hp` is the wagon's, `men = 1` in its tuning. Its crew are drawn on it and never fall alone. Every kind has `shots`, `gap` and `small_arms`: a fire is `shots` shots `gap` steps apart (`Man.burst` counts them), each its own roll at a random man; a shot's damage after cover is times the target kind's `small_arms`, 1 for men. A blast does `tnt.wagon` times a man's share to a wagon, measured from its edge (`Kind::reach`).
+- Only the gun wagon fires on the move (`Kind::fires_moving`). A wagon heads (`Man.heading`, radians, 0 right) the way it rolls and, standing, turns to its target, both at `squads.wagon_turn`; the turn is for show and does not hold up its fire. Wagons are drawn from above, turned with `rotate` and `rotsprite 32`; the panel uses side-on icons (`Kind::icon`).
+- A wagon by its fort gets nothing back: there is no repair.
+- The panel: money at 218, five recruit buttons from 262, 30 wide and 32 apart, their costs without the dollar sign, which does not fit; Stop and Throw stacked at 424, 52 wide. A selected wagon shows its hit points, `60/60 hp`.
 
 ## Milestones
 
@@ -62,7 +69,7 @@ The map with rocks, fences, barrels, forts and claims, desert ground, the view m
 - The panel's Throw button and its key-free targeting: click the button, then left-click the spot; right-click on an enemy by a selected dynamiter squad throws at it. Idle dynamiters throw at enemies in range on their own.
 - Check: tests of the blast's damage, of cover broken, and of a throw ordered from the panel.
 
-### M4, wagons
+### M4, wagons — done
 
 - The gunner wagon, fast, its riflemen firing while it moves; the Gatling wagon, slow and tough, its burst strong against infantry. One wagon a squad, with hit points of its own. Turned with `.rotate()` and `rotsprite`, wheels and dust. TNT strong against them, small arms weak.
 - Recruit buttons and costs. Sounds `gatling` and the gunner's shots.
@@ -141,5 +148,25 @@ Open: known thin, none of it wrong by a test.
 - A blast's flash is three plain circles and its fire, smoke and dirt are bursts; no light. The crater is drawn under the claims' rings and over the ground only.
 - A stick in the air is not a target and nothing can dodge it but by walking; squads ordered to move get out, standing ones do not.
 - Squads still stack when ordered to one spot at different times.
-- `squads.rs` is 467 lines, past the guide's 400: M4's wagons should split it, the kinds and their tuning apart from the walking and drawing.
+- `squads.rs` was 467 lines, past the guide's 400: split in M4 into `kinds.rs`, `squads.rs` and `wagons.rs`.
 - The owner has not played M1, M2 or M3 yet.
+
+## M4 as built
+
+Session 4, 2026-11-28. `cargo test` (62 tests) and `cargo lint` pass; `cargo sim check --set start=wagons --frames 1200`, `cargo sim check --set start=match --frames 1800`, `cargo sim check --from scripts/routes/route_won.json`, and `cargo sim fuzz` of 60 runs over `wagons` and 40 over `match` pass.
+
+Where things are:
+
+- `squads.rs` is split: `kinds.rs` holds `Team`, `Kind` and the tuning (`squads` re-exports them), `wagons.rs` the turning, the dust (`World.wagons.dust`, timed by `World.clock`) and the drawing. `squads.rs` is 386 lines.
+- `[squads.gunner]` and `[squads.gatling]`, `squads.wagon_turn` and `tnt.wagon` in `tuning.toml`. As tuned: the gun wagon is fast (52), 60 hit points, three shots 10 steps apart a fire, on the move; the Gatling slow (16), 90 hit points, a burst of 12 shots 3 steps apart and a reload of 40. Small arms do a quarter (gun wagon) or a fifth (Gatling) of their damage; a blast does four times a man's. A Gatling finishes a rifle squad 90 off sooner than two rifle squads of about its cost and keeps more than 80% of its hit points; dynamiters wreck a Gatling more than three times as fast as riflemen (`tests/wagons.rs` asserts each).
+- Events: `shot` with kind `gunner` (sound `gunner`) or `gatling` (sound `gatling`, short, one a shot, so a burst rattles). A fallen wagon leaves a wreck (frame 5) in `combat.fallen`, turned as it was.
+- The sprites: `gunner_blue` and `gatling_blue` in `wagons.sprites` (frames 0 still, 1 to 3 rolling, 4 firing, 5 the wreck), `icon_gunner` and `icon_gatling` in `ui.sprites`.
+- The start `wagons`: a blue gun wagon and Gatling west of two red rifle squads and a pistolero squad in the open of the skirmish. The route got the new tuning fields and its recruit clicks moved to x 277; it still wins at frame 5893, as infantry with `shots = 1` and `small_arms = 1` fire exactly as before.
+
+Open: known thin, none of it wrong by a test.
+
+- Wagons do not block one another or men, and stack as squads do; a wagon finds its way as a point, so it can scrape past a rock's corner with its bed over it.
+- A wagon's turn is for show: it rolls the path at once and fires whichever way it faces. The shading is baked for heading 0, so a turned wagon is lit from the wrong side.
+- No repair, and no smoke or fire on a wreck. The gun wagon's three riflemen are one hit-point pool.
+- The wagons are in no route and red does not recruit yet; M5 and M6 judge whether 200 and 260 are right. The Gatling is very strong against men by design: TNT is the answer.
+- The owner has not played M1 to M4 yet.

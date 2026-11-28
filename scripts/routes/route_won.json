@@ -19,6 +19,7 @@
       },
       "squads": {
         "spacing": 7.0,
+        "wagon_turn": 3.0,
         "pistolero": {
           "men": 5,
           "hp": 10.0,
@@ -26,8 +27,11 @@
           "range": 50.0,
           "damage": 2.0,
           "reload": 40,
+          "shots": 1,
+          "gap": 0,
           "hit_near": 0.8,
           "hit_far": 0.45,
+          "small_arms": 1.0,
           "cost": 100
         },
         "rifleman": {
@@ -37,8 +41,11 @@
           "range": 110.0,
           "damage": 3.0,
           "reload": 90,
+          "shots": 1,
+          "gap": 0,
           "hit_near": 0.7,
           "hit_far": 0.5,
+          "small_arms": 1.0,
           "cost": 120
         },
         "dynamiter": {
@@ -48,9 +55,40 @@
           "range": 75.0,
           "damage": 8.0,
           "reload": 200,
+          "shots": 1,
+          "gap": 0,
           "hit_near": 0.8,
           "hit_far": 0.4,
+          "small_arms": 1.0,
           "cost": 150
+        },
+        "gunner": {
+          "men": 1,
+          "hp": 60.0,
+          "speed": 52.0,
+          "range": 95.0,
+          "damage": 2.5,
+          "reload": 80,
+          "shots": 3,
+          "gap": 10,
+          "hit_near": 0.6,
+          "hit_far": 0.35,
+          "small_arms": 0.25,
+          "cost": 200
+        },
+        "gatling": {
+          "men": 1,
+          "hp": 90.0,
+          "speed": 16.0,
+          "range": 100.0,
+          "damage": 3.0,
+          "reload": 40,
+          "shots": 12,
+          "gap": 3,
+          "hit_near": 0.75,
+          "hit_far": 0.5,
+          "small_arms": 0.2,
+          "cost": 260
         }
       },
       "cover": {
@@ -87,6 +125,7 @@
         "scatter": 14.0,
         "cover": 2.5,
         "fort": 2.0,
+        "wagon": 4.0,
         "crater_for": 1200
       }
     }
@@ -116,7 +155,7 @@
       "input": {
         "mouse_left": true,
         "pointer": [
-          310,
+          277,
           245
         ]
       }
@@ -125,7 +164,7 @@
       "frames": 2,
       "input": {
         "pointer": [
-          310,
+          277,
           245
         ]
       }
@@ -135,7 +174,7 @@
       "input": {
         "mouse_left": true,
         "pointer": [
-          310,
+          277,
           245
         ]
       }
@@ -144,7 +183,7 @@
       "frames": 2,
       "input": {
         "pointer": [
-          310,
+          277,
           245
         ]
       }

@@ -1,0 +1,128 @@
+# The wagons, blue, seen from above, the team to the right: heading 0. scripts/team_colors.py
+# writes wagons_red.sprites from this. Frames as a man's: 0 still, 1 to 3 rolling (the wheels
+# turn, the horses step), 4 firing, 5 the wreck. The origin is the middle; they turn with rotate.
+
+sprite gunner_blue
+origin 12 6
+rotsprite 32
+shade topleft
+outline ramp k
+part bed
+WWWWWWWWWWWWWWWW
+WobbooobbooobbOW
+WbhhbobhhbobhhbW
+WbhJbobJhbobhJbW
+WobbooobbooobbOW
+WooooooooooooooW
+WoGGGGGoGGGGGooW
+WWWWWWWWWWWWWWWW
+
+part wheel_a
+kgGk
+kGgk
+
+part wheel_b
+kGgk
+kgGk
+
+part wheel_c
+kGGk
+kggk
+
+part shaft
+WWWWW
+
+part horse_a
+hhhhhH.
+JhhhhHH
+hhhhhH.
+
+part horse_b
+hhhhH..
+JhhhhHH
+hhhhH..
+
+part flash
+fU
+
+part wreck
+.WWWW.WWkWWW.WW.
+WkooWookoWookooW
+WokkooWoookkoo.W
+.ooookkoooWoookW
+Wookoooo.kooooW.
+WkooWoookoWookoW
+Wooo.WokkoooWooW
+.WW.WWWW.WWkWWW.
+
+pose wheel_a 2 0 wheel_a 10 0 wheel_a 2 10 wheel_a 10 10 bed 0 2 shaft 16 5 horse_a 17 2 horse_a 17 7
+pose wheel_b 2 0 wheel_b 10 0 wheel_b 2 10 wheel_b 10 10 bed 0 2 shaft 16 5 horse_b 17 2 horse_a 17 7
+pose wheel_c 2 0 wheel_c 10 0 wheel_c 2 10 wheel_c 10 10 bed 0 2 shaft 16 5 horse_a 17 2 horse_b 17 7
+pose wheel_b 2 0 wheel_b 10 0 wheel_b 2 10 wheel_b 10 10 bed 0 2 shaft 16 5 horse_b 17 2 horse_b 17 7
+pose wheel_a 2 0 wheel_a 10 0 wheel_a 2 10 wheel_a 10 10 bed 0 2 shaft 16 5 horse_a 17 2 horse_a 17 7 flash 4 1 flash 12 1 flash 8 8
+pose wheel_c 10 0 wreck 0 2 wheel_a 3 10
+
+sprite gatling_blue
+origin 12 6
+rotsprite 32
+shade topleft
+outline ramp k
+part bed
+GGGGGGGGGGGGGGGG
+GbbbbbbbbbbbbbbG
+GbooGGGGooooaabG
+GboGgggLLLLLLLLL
+GboGgggLLLLLLLLL
+GbooGGGGoooooobG
+GbbbbbbbbbbbbbbG
+GGGGGGGGGGGGGGGG
+
+part wheel_a
+kgGk
+kGgk
+
+part wheel_b
+kGgk
+kgGk
+
+part wheel_c
+kGGk
+kggk
+
+part shaft
+WWWWW
+
+part barrel
+LL
+LL
+
+part horse_a
+hhhhhH.
+JhhhhHH
+hhhhhH.
+
+part horse_b
+hhhhH..
+JhhhhHH
+hhhhH..
+
+part flash
+fU
+Uf
+
+part wreck
+.GGGG.GGkGGG.GG.
+GkbbGbbkbGbbkbbG
+GokkooWGGLLkoo.W
+.oooGkkgLLWooo.k
+Gookgggg.kLLooG.
+GkooWoookoWookoG
+GbbbkGbkkbbbGbbG
+.GG.GGGG.GGkGGG.
+
+pose wheel_a 2 0 wheel_a 10 0 wheel_a 2 10 wheel_a 10 10 shaft 16 5 bed 0 2 barrel 16 5 horse_a 17 2 horse_a 17 7
+pose wheel_b 2 0 wheel_b 10 0 wheel_b 2 10 wheel_b 10 10 shaft 16 5 bed 0 2 barrel 16 5 horse_b 17 2 horse_a 17 7
+pose wheel_c 2 0 wheel_c 10 0 wheel_c 2 10 wheel_c 10 10 shaft 16 5 bed 0 2 barrel 16 5 horse_a 17 2 horse_b 17 7
+pose wheel_b 2 0 wheel_b 10 0 wheel_b 2 10 wheel_b 10 10 shaft 16 5 bed 0 2 barrel 16 5 horse_b 17 2 horse_b 17 7
+pose wheel_a 2 0 wheel_a 10 0 wheel_a 2 10 wheel_a 10 10 shaft 16 5 bed 0 2 barrel 16 5 flash 18 5 horse_a 17 2 horse_a 17 7
+pose wheel_c 10 0 wreck 0 2 wheel_a 3 10

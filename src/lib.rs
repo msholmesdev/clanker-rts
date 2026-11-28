@@ -13,11 +13,13 @@ pub mod combat;
 pub mod control;
 pub mod economy;
 pub mod hud;
+pub mod kinds;
 pub mod scenarios;
 pub mod squads;
 pub mod terrain;
 pub mod tnt;
 pub mod view;
+pub mod wagons;
 
 use combat::Combat;
 use control::Control;
@@ -27,6 +29,7 @@ use squads::{Kind, Order, Squad, SquadsTuning, Team};
 use terrain::{CoverTuning, Terrain};
 use tnt::TntTuning;
 use view::ViewTuning;
+use wagons::Wagons;
 
 /// The numbers a person tunes while watching, a table a system.
 /// `tuning.toml` is the only place the values live.
@@ -122,6 +125,7 @@ pub struct World {
     /// Both sides' squads, in the order they were raised.
     pub squads: Vec<Squad>,
     pub combat: Combat,
+    pub wagons: Wagons,
     pub economy: Economy,
     pub control: Control,
     /// The input of the last step, for `newly_pressed`.
@@ -178,6 +182,8 @@ impl Game for World {
         AssetFile { name: "palette.txt", bytes: include_bytes!("../assets/palette.txt") },
         AssetFile { name: "units.sprites", bytes: include_bytes!("../assets/units.sprites") },
         AssetFile { name: "units_red.sprites", bytes: include_bytes!("../assets/units_red.sprites") },
+        AssetFile { name: "wagons.sprites", bytes: include_bytes!("../assets/wagons.sprites") },
+        AssetFile { name: "wagons_red.sprites", bytes: include_bytes!("../assets/wagons_red.sprites") },
         AssetFile { name: "forts.sprites", bytes: include_bytes!("../assets/forts.sprites") },
         AssetFile { name: "forts_red.sprites", bytes: include_bytes!("../assets/forts_red.sprites") },
         AssetFile { name: "claims.sprites", bytes: include_bytes!("../assets/claims.sprites") },
@@ -212,6 +218,7 @@ impl Game for World {
             terrain,
             squads: Vec::new(),
             combat: Combat::default(),
+            wagons: Wagons::default(),
             economy,
             control: Control::new(Vec2::ZERO),
             prev_input: Input::NONE,
@@ -282,6 +289,7 @@ impl Game for World {
                     &mut self.combat,
                     events,
                 );
+                wagons::step(&mut self.wagons, &self.squads, self.clock);
                 economy::step(&mut self.economy, &mut self.squads, &mut self.terrain, &self.tuning, self.tick, events);
                 control::prune(&mut self.control, &self.squads);
                 if let Some(fort) = self.terrain.forts.iter().find(|fort| fort.hp <= 0.0) {
@@ -300,6 +308,7 @@ impl Game for World {
         economy::draw_claims(d, &self.terrain, &self.tuning.economy, self.tick);
         tnt::draw_craters(d, &self.combat.tnt, self.clock);
         combat::draw_fallen(d, &self.combat);
+        wagons::draw_dust(d, &self.wagons, self.clock);
         squads::draw(d, &self.squads, &self.control.selected, &self.tuning.squads);
         combat::draw_tracers(d, &self.combat);
         tnt::draw(d, &self.combat.tnt, self.clock);
@@ -333,7 +342,16 @@ impl Game for World {
             if !self.terrain.open(squad.pos) {
                 return Err(format!("squad {} stands at {:?}, in rock or off the map", squad.id, squad.pos));
             }
+            if squad.kind.wagon() && squad.men.len() != 1 {
+                return Err(format!("wagon squad {} has {} men, not the one wagon", squad.id, squad.men.len()));
+            }
             for (i, man) in squad.men.iter().enumerate() {
+                if !(-std::f32::consts::PI..=std::f32::consts::PI).contains(&man.heading) {
+                    return Err(format!("man {i} of squad {} heads {}, out of [-pi, pi]", squad.id, man.heading));
+                }
+                if man.burst >= kt.shots.max(1) {
+                    return Err(format!("man {i} of squad {} has {} shots left of a fire of {}", squad.id, man.burst, kt.shots));
+                }
                 if man.hp <= 0.0 || man.hp > kt.hp {
                     return Err(format!("man {i} of squad {} has {} hit points, out of (0, {}]", squad.id, man.hp, kt.hp));
                 }
@@ -360,7 +378,7 @@ impl Game for World {
                 stick.squad, stick.lands, stick.blows
             ));
         }
-        if tnt.bursts.iter().any(|burst| burst.finished(now)) {
+        if tnt.bursts.iter().chain(&self.wagons.dust).any(|burst| burst.finished(now)) {
             return Err("a finished burst is still in the state".into());
         }
         if let Some(crater) = tnt.craters.iter().find(|crater| crater.until <= now) {
@@ -416,6 +434,8 @@ impl Game for World {
         match event {
             Event::Shot { kind: Kind::Pistolero, .. } => Some("pistol"),
             Event::Shot { kind: Kind::Rifleman, .. } => Some("rifle"),
+            Event::Shot { kind: Kind::Gunner, .. } => Some("gunner"),
+            Event::Shot { kind: Kind::Gatling, .. } => Some("gatling"),
             Event::Blast { .. } => Some("blast"),
             Event::ClaimTaken { .. } => Some("claim"),
             // Red's recruits are out of the player's sight.

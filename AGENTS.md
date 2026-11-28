@@ -14,22 +14,24 @@ Claim Jumpers, a real-time strategy game in the Old West, on Clanker Engine, a 2
 - The canvas is 480×270 (`Game::CANVAS_SIZE`): the view of the world is the top 230 rows, the panel the bottom 40. The world is 1600×960, the map's 200×120 cells of 8. Screenshots are ×1 unless `--scale` says otherwise; use `--scale 2` or `3` to see the pixels.
 - The origin is top-left, +x is right, +y is down. Units are pixels and seconds.
 - The game steps at a fixed 60 Hz. Frame 0 is the state after `new`, frame N the state after N steps.
-- `tuning.toml` holds the tuning, a table a system: `start`, `[view]`, `[squads]` with a table a kind, `[cover]`, `[economy]`, `[forts]`, `[tnt]`. `start = "title"` is the game; any other name is a start of `src/scenarios.rs`, past the title: `cargo sim run --set start=skirmish`.
+- `tuning.toml` holds the tuning, a table a system: `start`, `[view]`, `[squads]` with a table a kind (a wagon's `men` is 1, the wagon), `[cover]`, `[economy]`, `[forts]`, `[tnt]`. `start = "title"` is the game; any other name is a start of `src/scenarios.rs`, past the title: `cargo sim run --set start=skirmish`.
 - The game reads the mouse (`Game::POINTER`) and Shift, Ctrl and the digits (`Game::KEYS`). Scripts write them as `mouse_left@120,40`, `shift+mouse_right@120,40` and `ctrl+3`; the pointer is in canvas pixels, and a world point is the camera plus it. `start` is Enter in the window.
-- `assets/`: `palette.txt`, the sprite files (`tnt.sprites`: the stick and the crater), `world.map`, `sounds.toml`. Two scripts write some of them; edit the script, then run it from the repository: `python scripts/make_map.py` writes `world.map` and `minimap.sprites`, and `python scripts/team_colors.py` writes `units_red.sprites` and `forts_red.sprites` from the blue files.
+- `assets/`: `palette.txt`, the sprite files (`tnt.sprites`: the stick and the crater; `wagons.sprites`: the wagons from above, with `rotsprite 32`; the panel's wagon icons in `ui.sprites`), `world.map`, `sounds.toml`. Two scripts write some of them; edit the script, then run it from the repository: `python scripts/make_map.py` writes `world.map` and `minimap.sprites`, and `python scripts/team_colors.py` writes `units_red.sprites`, `wagons_red.sprites` and `forts_red.sprites` from the blue files.
 - `docs/plan.md` holds the milestones and, at its top, the status: where the last session stopped, and the decisions already made.
 - The modules of `src/`, one line each:
   - `lib.rs`: `World`, `Tuning`, `Event`, `Screen` and the `impl Game`; `step` runs control, the panel button pressed, squads, combat, economy in that order, then the win or the loss; the screens' flow; the invariants, the sounds and the goals.
   - `view.rs`: the screen's layout, the camera, the minimap's scale, `mirror` for red's twin of a point.
   - `terrain.rs`: the map, cover (fences, barrels), claims and forts made from its spawns; a fort's walls, gate and hit points; `path`, `open`, `slide`, `cover`; drawing the ground and the forts, broken by their damage.
-  - `squads.rs`: `Team`, `Kind` (pistolero, rifleman, dynamiter), `Squad`, `Man`, `Order` (move, attack, siege, throw), `Target` (squad, fort, spot); the formation, walking the orders, drawing the men.
-  - `combat.rs`: choosing a target, a squad, a fort or a spot; shots, damage after cover, dynamiters' throws, a fort's fall, the fallen, tracers. Its state holds `tnt`'s.
-  - `tnt.rs`: sticks on their arc and fuse, the blast on men, cover and forts by distance, craters, bursts; drawing them and a blast's reach.
+  - `kinds.rs`: `Team`, `Kind` (pistolero, rifleman, dynamiter, gunner, gatling) and what each is (sprite, icon, wagon or not, fires on the move, body box), `KindTuning`, `SquadsTuning`. `squads` re-exports them.
+  - `squads.rs`: `Squad`, `Man`, `Order` (move, attack, siege, throw), `Target` (squad, fort, spot); the formation, walking the orders, drawing the men. A wagon is a squad of one man, the wagon.
+  - `wagons.rs`: a wagon's turning (`turn`), the dust behind its wheels (`Wagons`, in `World.wagons`), drawing it turned, its wreck, its selection and bar.
+  - `combat.rs`: choosing a target, a squad, a fort or a spot; shots in bursts of `shots`, damage after cover and a kind's `small_arms`, the gun wagon firing on the move, a standing wagon turning to its target, dynamiters' throws, a fort's fall, the fallen and wrecks, tracers. Its state holds `tnt`'s.
+  - `tnt.rs`: sticks on their arc and fuse, the blast on men, wagons, cover and forts by distance, craters, bursts; drawing them and a blast's reach.
   - `control.rs`: the player's input: selection, box, groups, right-click orders (on a squad, the enemy fort, or ground), aiming a throw, the minimap; returns the panel button pressed.
   - `economy.rs`: `Economy`, the money; claims taken and contested, the pay, recruiting at the gate, men back by the fort; drawing the claims.
   - `hud.rs`: the panel, its buttons (`Action`: recruit, stop, throw), the money, the minimap, the title, pause, win and loss screens, the pointer.
   - `scenarios.rs`: the starts by name.
-- `tests/`: a file a system, `control.rs`, `squads.rs`, `combat.rs`, `economy.rs`, `forts.rs`, `tnt.rs`, and `rts.rs` for the whole game (assets, starts, screens, the engine's checks). `routes.rs` replays `scripts/routes/`, where `route_won.json` goes from the title to the win. `tests/common/mod.rs` has the helpers: a world at a start, clicks and drags at pixels, `run_until`. `dependencies.rs` checks the dependencies.
+- `tests/`: a file a system, `control.rs`, `squads.rs`, `combat.rs`, `economy.rs`, `forts.rs`, `tnt.rs`, `wagons.rs`, and `rts.rs` for the whole game (assets, starts, screens, the engine's checks). `routes.rs` replays `scripts/routes/`, where `route_won.json` goes from the title to the win. `tests/common/mod.rs` has the helpers: a world at a start, clicks and drags at pixels, `run_until`. `dependencies.rs` checks the dependencies.
 
 ## Working rules
 

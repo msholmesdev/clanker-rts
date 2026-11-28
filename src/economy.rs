@@ -155,14 +155,7 @@ pub fn step(
             squad.mend = 0;
             // He comes out of the gate and walks to his place.
             let kt = tuning.squads.of(squad.kind);
-            squad.men.push(Man {
-                pos: fort.gate(),
-                hp: kt.hp,
-                reload: 0,
-                walk: 0,
-                facing_left: squad.team == Team::Red,
-                aim: 0,
-            });
+            squad.men.push(Man::new(fort.gate(), kt.hp, squad.team));
             events.push(Event::Reinforced { squad: squad.id, team: squad.team });
         }
     }

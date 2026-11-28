@@ -51,13 +51,17 @@ impl Button {
 }
 
 /// Where the money is written on the panel.
-const MONEY_X: f32 = 258.0;
-/// The left of the recruit buttons, and of Stop and Throw.
-const RECRUIT_X: f32 = 300.0;
-const ORDERS_X: f32 = 412.0;
+const MONEY_X: f32 = 218.0;
+/// The left of the recruit buttons, their width and the step from one to the
+/// next, and the left and width of Stop and Throw.
+const RECRUIT_X: f32 = 262.0;
+const RECRUIT_W: f32 = 30.0;
+const RECRUIT_STEP: f32 = 32.0;
+const ORDERS_X: f32 = 424.0;
+const ORDERS_W: f32 = 52.0;
 
-/// The buttons on the panel now: a recruit button a kind, each with its cost
-/// and greyed when blue is short of it, then Stop and Throw, greyed with no
+/// The buttons on the panel now: a recruit button a kind, each with its cost,
+/// in dollars though too narrow for the sign, and greyed when blue is short of it, then Stop and Throw, greyed with no
 /// squad or no dynamiters selected.
 pub fn buttons(world: &World) -> Vec<Button> {
     let money = world.economy.money(Team::Blue);
@@ -67,23 +71,23 @@ pub fn buttons(world: &World) -> Vec<Button> {
         .map(|(i, &kind)| {
             let cost = world.tuning.squads.of(kind).cost;
             Button {
-                rect: Rect::new(RECRUIT_X + i as f32 * 36.0, VIEW_H + 4.0, 34.0, 32.0),
-                label: format!("${cost}"),
-                icon: Some(kind.sprite(Team::Blue)),
+                rect: Rect::new(RECRUIT_X + i as f32 * RECRUIT_STEP, VIEW_H + 4.0, RECRUIT_W, 32.0),
+                label: cost.to_string(),
+                icon: Some(kind.icon()),
                 action: Action::Recruit { kind },
                 enabled: money >= cost,
             }
         })
         .collect();
     list.push(Button {
-        rect: Rect::new(ORDERS_X, VIEW_H + 4.0, 64.0, 15.0),
+        rect: Rect::new(ORDERS_X, VIEW_H + 4.0, ORDERS_W, 15.0),
         label: "STOP".into(),
         icon: None,
         action: Action::Stop,
         enabled: !world.control.selected.is_empty(),
     });
     list.push(Button {
-        rect: Rect::new(ORDERS_X, VIEW_H + 21.0, 64.0, 15.0),
+        rect: Rect::new(ORDERS_X, VIEW_H + 21.0, ORDERS_W, 15.0),
         label: "THROW".into(),
         icon: None,
         action: Action::Throw,
@@ -247,13 +251,17 @@ fn draw_selection(d: &mut DrawList, world: &World) {
         world.control.selected.iter().filter_map(|id| world.squads.iter().find(|squad| squad.id == *id)).collect();
     match selected.as_slice() {
         [] => {
-            d.text(vec2(x, y), "Drag round squads,", DIM).tag("hud", 0);
-            d.text(vec2(x, y + 12.0), "right-click to send.", DIM).tag("hud", 0);
+            d.text(vec2(x, y), "Drag to select,", DIM).tag("hud", 0);
+            d.text(vec2(x, y + 12.0), "right-click: go.", DIM).tag("hud", 0);
         }
         [squad] => {
             let kt = world.tuning.squads.of(squad.kind);
             d.text(vec2(x, y), squad.kind.name(), TEXT).tag("hud", 0);
-            let men = format!("{}/{} men", squad.men.len(), kt.men);
+            let men = if squad.kind.wagon() {
+                format!("{}/{} hp", squad.men[0].hp.ceil(), kt.hp)
+            } else {
+                format!("{}/{} men", squad.men.len(), kt.men)
+            };
             d.text(vec2(x, y + 11.0), men, DIM).tag("hud", 0);
             let throws = squad.kind.throws();
             let what = match (squad.orders.first(), squad.target) {
@@ -270,21 +278,24 @@ fn draw_selection(d: &mut DrawList, world: &World) {
                 (None, None) => "holding",
             };
             d.text(vec2(x, y + 22.0), what, DIM).tag("hud", 0);
+            // A man a picture with his hit points under it, or the wagon's.
+            let (step, bar) = if squad.kind.wagon() { (18.0, 16.0) } else { (9.0, 8.0) };
             for (i, man) in squad.men.iter().enumerate() {
-                let bx = x + 110.0 + i as f32 * 10.0;
-                d.sprite(squad.kind.sprite(squad.team), vec2(bx + 5.0, y + 16.0)).tag("hud", 0);
-                let w = (8.0 * man.hp / kt.hp).ceil().max(1.0);
-                d.rect(Rect::new(bx + 1.0, y + 20.0, 8.0, 2.0), INK).tag("hud", 0);
-                d.rect(Rect::new(bx + 1.0, y + 20.0, w, 2.0), Color::hex(0x5c9442)).tag("hud", 0);
+                let bx = x + 92.0 + i as f32 * step;
+                d.sprite(squad.kind.icon(), vec2(bx + bar / 2.0, y + 16.0)).tag("hud", 0);
+                let w = (bar * man.hp / kt.hp).ceil().max(1.0);
+                d.rect(Rect::new(bx, y + 20.0, bar, 2.0), INK).tag("hud", 0);
+                d.rect(Rect::new(bx, y + 20.0, w, 2.0), Color::hex(0x5c9442)).tag("hud", 0);
             }
         }
         many => {
-            for (i, squad) in many.iter().take(12).enumerate() {
-                let bx = x + (i % 6) as f32 * 30.0;
-                let by = y + (i / 6) as f32 * 18.0;
-                d.rect(Rect::new(bx, by, 28.0, 16.0), Color::hex(0x4a2c1c)).tag("hud", 0);
-                d.sprite(squad.kind.sprite(squad.team), vec2(bx + 7.0, by + 14.0)).tag("hud", 0);
-                d.text(vec2(bx + 14.0, by + 4.0), squad.men.len().to_string(), TEXT).tag("hud", 0);
+            for (i, squad) in many.iter().take(10).enumerate() {
+                let bx = x + (i % 5) as f32 * 27.0;
+                let by = y + (i / 5) as f32 * 18.0;
+                d.rect(Rect::new(bx, by, 25.0, 16.0), Color::hex(0x4a2c1c)).tag("hud", 0);
+                d.sprite(squad.kind.icon(), vec2(bx + 8.0, by + 14.0)).tag("hud", 0);
+                let count = if squad.kind.wagon() { String::new() } else { squad.men.len().to_string() };
+                d.text(vec2(bx + 16.0, by + 4.0), count, TEXT).tag("hud", 0);
             }
         }
     }

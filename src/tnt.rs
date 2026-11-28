@@ -1,6 +1,6 @@
 //! TNT: the sticks dynamiters throw, flying on an arc and then lying lit until
 //! the fuse is out; the blast, which hurts every man, fence, barrel and fort in
-//! its radius, whatever side it is on, less the further from the middle; the
+//! its radius, and every wagon, whatever side it is on, less the further from the middle; the
 //! crater it leaves for a while, and its bursts of fire, smoke and dirt.
 //!
 //! Which squad throws at what is `combat`'s. A blast is not a shot: cover does
@@ -31,10 +31,11 @@ pub struct TntTuning {
     pub edge: f32,
     /// How far off the spot a stick that misses lands, at most, in pixels.
     pub scatter: f32,
-    /// What a blast does to a fence or a barrel, and to a fort, as many times
-    /// its damage to a man.
+    /// What a blast does to a fence or a barrel, to a fort and to a wagon, as
+    /// many times its damage to a man.
     pub cover: f32,
     pub fort: f32,
+    pub wagon: f32,
     /// Steps a crater stays.
     pub crater_for: u32,
 }
@@ -150,12 +151,15 @@ pub fn step(
     }
 }
 
-/// A blast at `at` with `damage` at its middle: every man, fence, barrel and
-/// fort in the radius loses its share. Fallen men are `combat`'s to take away.
+/// A blast at `at` with `damage` at its middle: every man, wagon, fence,
+/// barrel and fort in the radius loses its share, a wagon `wagon` times a
+/// man's, from its nearest edge. Fallen men are `combat`'s to take away.
 pub fn blast(squads: &mut [Squad], terrain: &mut Terrain, tuning: &TntTuning, at: Vec2, damage: f32, events: &mut Vec<Event>) {
     for squad in squads.iter_mut() {
+        let (times, reach) = if squad.kind.wagon() { (tuning.wagon, squad.kind.reach()) } else { (1.0, 0.0) };
         for man in &mut squad.men {
-            man.hp -= damage * tuning.falloff(man.pos.distance(at));
+            let d = (man.pos.distance(at) - reach).max(0.0);
+            man.hp -= damage * times * tuning.falloff(d);
         }
     }
     for cover in terrain.cover.iter_mut().filter(|cover| !cover.broken()) {

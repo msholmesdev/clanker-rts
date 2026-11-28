@@ -1,6 +1,6 @@
-//! Combat: which squad each squad fires or throws at, each man's shots, the
-//! damage after cover, the dynamiters' throws, men who fall and squads that are
-//! lost. The sticks and their blasts are `tnt`'s, kept in `Combat::tnt`.
+//! Combat: which squad each squad fires or throws at, each man's shots and a
+//! wagon's bursts, the damage after cover and a wagon's planks, the dynamiters'
+//! throws, men who fall and squads that are lost. The sticks and their blasts are `tnt`'s, kept in `Combat::tnt`.
 //! Tracers and the fallen are kept for a moment, for show.
 
 use std::f32::consts::PI;
@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::squads::{Kind, Order, Squad, Target, Team};
 use crate::terrain::{Fort, Terrain};
 use crate::tnt::{self, Tnt};
+use crate::wagons;
 use crate::{Event, Tuning};
 
 /// Steps a fallen man stays on the ground.
@@ -35,6 +36,8 @@ pub struct Fallen {
     pub team: Team,
     pub kind: Kind,
     pub facing_left: bool,
+    /// A wreck's heading.
+    pub heading: f32,
     pub until: u32,
 }
 
@@ -54,11 +57,12 @@ enum Shot {
 
 /// What `squad` fires or throws at: its order's squad, fort or spot when that
 /// is in range, or else the nearest enemy squad in range, or else the enemy's
-/// fort in range. None while it walks. Of its own choosing, it skips a spot
+/// fort in range. None while it walks, but for the gun wagon, which fires on
+/// the move. Of its own choosing, it skips a spot
 /// with a man of its side within `safe` of it: a dynamiter's blast radius,
 /// 0 for a gun.
 pub fn choose_target(squad: &Squad, squads: &[Squad], forts: &[Fort], range: f32, safe: f32) -> Option<Target> {
-    if squad.moving || squad.men.is_empty() {
+    if squad.moving && !squad.kind.fires_moving() || squad.men.is_empty() {
         return None;
     }
     let ours = |p: Vec2| {
@@ -100,8 +104,9 @@ pub fn choose_target(squad: &Squad, squads: &[Squad], forts: &[Fort], range: f32
     })
 }
 
-/// The spot a man at `from` throws at for `target`: a squad's middle, a point
-/// just inside the fort's wall that faces him, or the spot ordered.
+/// The spot a man at `from` throws at for `target`, and a wagon turns to: a
+/// squad's middle, a point just inside the fort's wall that faces him, or the
+/// spot ordered.
 fn throw_spot(target: Target, from: Vec2, squads: &[Squad], forts: &[Fort]) -> Option<Vec2> {
     match target {
         Target::Squad { id } => squads.iter().find(|squad| squad.id == id).map(|squad| squad.pos),
@@ -191,11 +196,27 @@ pub fn step(
     for (si, target) in targets.iter().enumerate() {
         squads[si].target = *target;
         let Some(target) = *target else { continue };
+        // A standing wagon turns to what it fires at.
+        if squads[si].kind.wagon()
+            && !squads[si].moving
+            && let Some(at) = throw_spot(target, squads[si].pos, squads, &terrain.forts)
+        {
+            let turn = tuning.squads.wagon_turn * DT;
+            for man in &mut squads[si].men {
+                let way = at - man.pos;
+                if way.length() > 1.0 {
+                    man.heading = wagons::turn(man.heading, way.y.atan2(way.x), turn);
+                }
+            }
+        }
         if squads[si].kind.throws() {
             throw(squads, si, target, terrain, tuning, rng, tick, &mut combat.tnt, events);
             continue;
         }
-        let kt = tuning.squads.of(squads[si].kind).clone();
+        let kind = squads[si].kind;
+        let kt = tuning.squads.of(kind).clone();
+        // Where on him a shot leaves from: a man's gun, a wagon's bed.
+        let muzzle = if kind.wagon() { vec2(0.0, -3.0) } else { vec2(0.0, -6.0) };
         for mi in 0..squads[si].men.len() {
             if squads[si].men[mi].reload > 0 {
                 continue;
@@ -208,7 +229,8 @@ pub fn step(
                     let j = rng.index(squads[ti].men.len());
                     let to = squads[ti].men[j].pos;
                     let cut = terrain.cover(to, from, &tuning.cover);
-                    (to, Shot::Man { squad: id, man: j, damage: kt.damage * (1.0 - cut) })
+                    let share = tuning.squads.of(squads[ti].kind).small_arms;
+                    (to, Shot::Man { squad: id, man: j, damage: kt.damage * (1.0 - cut) * share })
                 }
                 Target::Fort { team } => {
                     let Some(fort) = terrain.forts.iter().find(|fort| fort.team == team) else { break };
@@ -237,11 +259,20 @@ pub fn step(
                 shots.push(on_hit);
             }
             let man = &mut squads[si].men[mi];
-            man.reload = kt.reload + rng.range_i32(0, (kt.reload / 4 + 1) as i32) as u32;
+            // A fire is `shots` shots, `gap` steps apart, then the reload.
+            if man.burst == 0 {
+                man.burst = kt.shots.max(1);
+            }
+            man.burst -= 1;
+            man.reload = if man.burst > 0 {
+                kt.gap.max(1)
+            } else {
+                kt.reload + rng.range_i32(0, (kt.reload / 4 + 1) as i32) as u32
+            };
             man.aim = 12;
             man.facing_left = to.x < from.x;
             combat.tracers.push(Tracer {
-                from: from + vec2(0.0, -6.0),
+                from: from + muzzle,
                 to: aim_at + vec2(0.0, -5.0),
                 until: tick + TRACER_FOR,
             });
@@ -273,6 +304,7 @@ pub fn step(
                 team: squad.team,
                 kind: squad.kind,
                 facing_left: man.facing_left,
+                heading: man.heading,
                 until: tick + FALLEN_FOR,
             });
         }
@@ -287,9 +319,13 @@ pub fn step(
     squads.retain(|squad| !squad.men.is_empty());
 }
 
-/// The fallen, under the living.
+/// The fallen and the wrecks, under the living.
 pub fn draw_fallen(d: &mut DrawList, combat: &Combat) {
     for fallen in &combat.fallen {
+        if fallen.kind.wagon() {
+            wagons::draw_wreck(d, fallen.kind.sprite(fallen.team), fallen.pos, fallen.heading);
+            continue;
+        }
         d.sprite(fallen.kind.sprite(fallen.team), fallen.pos).frame(5).flip_x(fallen.facing_left).tag("fallen", 0);
     }
 }

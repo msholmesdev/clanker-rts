@@ -1,0 +1,183 @@
+//! The sides and the kinds of squad: what each kind is, its sprites and its
+//! numbers in `[squads]`. A wagon is a squad of one: its one `Man` is the wagon,
+//! with the wagon's hit points, and `wagons` turns and draws it.
+
+use engine::prelude::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Team {
+    /// The player, on the left of the map.
+    Blue,
+    /// The computer, on the right.
+    Red,
+}
+
+impl Team {
+    pub fn other(self) -> Team {
+        match self {
+            Team::Blue => Team::Red,
+            Team::Red => Team::Blue,
+        }
+    }
+
+    pub fn index(self) -> usize {
+        match self {
+            Team::Blue => 0,
+            Team::Red => 1,
+        }
+    }
+
+    /// The team's color on the minimap, the rings and the bars.
+    pub fn color(self) -> Color {
+        match self {
+            Team::Blue => Color::hex(0x78a4ec),
+            Team::Red => Color::hex(0xec6a5e),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// Fast, strong up close.
+    Pistolero,
+    /// Slow, strong at range.
+    Rifleman,
+    /// Throws TNT at a spot: no gun, a blast that hurts all in its radius.
+    Dynamiter,
+    /// A wagon of riflemen, fast, firing while it rolls.
+    Gunner,
+    /// A wagon with a Gatling gun, slow and tough, its burst strong against men.
+    Gatling,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 5] = [Kind::Pistolero, Kind::Rifleman, Kind::Dynamiter, Kind::Gunner, Kind::Gatling];
+
+    /// Its name on the panel.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Pistolero => "Pistoleros",
+            Kind::Rifleman => "Riflemen",
+            Kind::Dynamiter => "Dynamiters",
+            Kind::Gunner => "Gun wagon",
+            Kind::Gatling => "Gatling",
+        }
+    }
+
+    pub fn sprite(self, team: Team) -> &'static str {
+        match (self, team) {
+            (Kind::Pistolero, Team::Blue) => "pistolero_blue",
+            (Kind::Pistolero, Team::Red) => "pistolero_red",
+            (Kind::Rifleman, Team::Blue) => "rifleman_blue",
+            (Kind::Rifleman, Team::Red) => "rifleman_red",
+            (Kind::Dynamiter, Team::Blue) => "dynamiter_blue",
+            (Kind::Dynamiter, Team::Red) => "dynamiter_red",
+            (Kind::Gunner, Team::Blue) => "gunner_blue",
+            (Kind::Gunner, Team::Red) => "gunner_red",
+            (Kind::Gatling, Team::Blue) => "gatling_blue",
+            (Kind::Gatling, Team::Red) => "gatling_red",
+        }
+    }
+
+    /// Its picture on the panel, blue, its origin at the bottom middle: a man,
+    /// or a small wagon side on.
+    pub fn icon(self) -> &'static str {
+        match self {
+            Kind::Gunner => "icon_gunner",
+            Kind::Gatling => "icon_gatling",
+            kind => kind.sprite(Team::Blue),
+        }
+    }
+
+    /// Whether its men throw TNT rather than fire.
+    pub fn throws(self) -> bool {
+        self == Kind::Dynamiter
+    }
+
+    /// Whether it is a wagon, a squad of one.
+    pub fn wagon(self) -> bool {
+        matches!(self, Kind::Gunner | Kind::Gatling)
+    }
+
+    /// Whether it fires while it walks or rolls: only the gun wagon does.
+    pub fn fires_moving(self) -> bool {
+        self == Kind::Gunner
+    }
+
+    /// The box a man of it fills about his `pos`: a man's feet to his hat, a
+    /// wagon's bed and team, whichever way it turns.
+    pub fn body(self) -> Rect {
+        if self.wagon() {
+            Rect::new(-10.0, -8.0, 20.0, 16.0)
+        } else {
+            Rect::new(-4.0, -11.0, 8.0, 12.0)
+        }
+    }
+
+    /// Pixels from its `pos` to its edge, which a blast reaches sooner.
+    pub fn reach(self) -> f32 {
+        if self.wagon() { 6.0 } else { 0.0 }
+    }
+}
+
+/// The numbers of one kind of squad.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KindTuning {
+    /// Men in a full squad; a wagon's is 1, the wagon.
+    pub men: u32,
+    /// Hit points of each man, or of the wagon.
+    pub hp: f32,
+    /// Pixels a second.
+    pub speed: f32,
+    /// How far a man shoots, in pixels.
+    pub range: f32,
+    /// Damage of a shot that hits a man in the open; a dynamiter's is his
+    /// stick's at the middle of its blast.
+    pub damage: f32,
+    /// Steps between a man's fires, and up to a quarter more at random.
+    pub reload: u32,
+    /// Shots in one fire, `gap` steps apart, each rolled and aimed on its own:
+    /// 1 for a man, the gun wagon's riflemen, the Gatling's burst.
+    pub shots: u32,
+    pub gap: u32,
+    /// The chance a shot hits a man next to the shooter, falling to `hit_far`
+    /// at the edge of the range. A dynamiter's is the chance his stick lands on
+    /// the spot, not up to `tnt.scatter` off it.
+    pub hit_near: f32,
+    pub hit_far: f32,
+    /// The share of a shot's damage it takes: 1 for a man, little for a wagon.
+    /// A blast's is `tnt.wagon` for a wagon.
+    pub small_arms: f32,
+    /// Money to recruit a squad.
+    pub cost: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SquadsTuning {
+    /// Pixels between the men of a formation.
+    pub spacing: f32,
+    /// Radians a second a wagon turns.
+    pub wagon_turn: f32,
+    pub pistolero: KindTuning,
+    pub rifleman: KindTuning,
+    pub dynamiter: KindTuning,
+    pub gunner: KindTuning,
+    pub gatling: KindTuning,
+}
+
+impl SquadsTuning {
+    pub fn of(&self, kind: Kind) -> &KindTuning {
+        match kind {
+            Kind::Pistolero => &self.pistolero,
+            Kind::Rifleman => &self.rifleman,
+            Kind::Dynamiter => &self.dynamiter,
+            Kind::Gunner => &self.gunner,
+            Kind::Gatling => &self.gatling,
+        }
+    }
+}

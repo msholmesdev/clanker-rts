@@ -1,130 +1,15 @@
-//! Squads: their kinds and men, their orders, how they walk, and how they are
-//! drawn. A squad's `pos` is its middle, which walks the path; each man walks to
-//! his place in the squad's formation about it. Firing is in `combat`.
+//! Squads: their men, their orders, how they walk, and how they are drawn. A
+//! squad's `pos` is its middle, which walks the path; each man walks to his
+//! place in the squad's formation about it. A wagon is a squad of one man, the
+//! wagon. The kinds are `kinds`'; firing is `combat`'s; a wagon's turning and
+//! its picture are `wagons`'.
 
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
+pub use crate::kinds::{Kind, KindTuning, SquadsTuning, Team};
 use crate::terrain::Terrain;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Team {
-    /// The player, on the left of the map.
-    Blue,
-    /// The computer, on the right.
-    Red,
-}
-
-impl Team {
-    pub fn other(self) -> Team {
-        match self {
-            Team::Blue => Team::Red,
-            Team::Red => Team::Blue,
-        }
-    }
-
-    pub fn index(self) -> usize {
-        match self {
-            Team::Blue => 0,
-            Team::Red => 1,
-        }
-    }
-
-    /// The team's color on the minimap, the rings and the bars.
-    pub fn color(self) -> Color {
-        match self {
-            Team::Blue => Color::hex(0x78a4ec),
-            Team::Red => Color::hex(0xec6a5e),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Kind {
-    /// Fast, strong up close.
-    Pistolero,
-    /// Slow, strong at range.
-    Rifleman,
-    /// Throws TNT at a spot: no gun, a blast that hurts all in its radius.
-    Dynamiter,
-}
-
-impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::Pistolero, Kind::Rifleman, Kind::Dynamiter];
-
-    /// Its name on the panel, plural.
-    pub fn name(self) -> &'static str {
-        match self {
-            Kind::Pistolero => "Pistoleros",
-            Kind::Rifleman => "Riflemen",
-            Kind::Dynamiter => "Dynamiters",
-        }
-    }
-
-    pub fn sprite(self, team: Team) -> &'static str {
-        match (self, team) {
-            (Kind::Pistolero, Team::Blue) => "pistolero_blue",
-            (Kind::Pistolero, Team::Red) => "pistolero_red",
-            (Kind::Rifleman, Team::Blue) => "rifleman_blue",
-            (Kind::Rifleman, Team::Red) => "rifleman_red",
-            (Kind::Dynamiter, Team::Blue) => "dynamiter_blue",
-            (Kind::Dynamiter, Team::Red) => "dynamiter_red",
-        }
-    }
-
-    /// Whether its men throw TNT rather than fire.
-    pub fn throws(self) -> bool {
-        self == Kind::Dynamiter
-    }
-}
-
-/// The numbers of one kind of squad.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct KindTuning {
-    /// Men in a full squad.
-    pub men: u32,
-    /// Hit points of each man.
-    pub hp: f32,
-    /// Pixels a second.
-    pub speed: f32,
-    /// How far a man shoots, in pixels.
-    pub range: f32,
-    /// Damage of a shot that hits a man in the open; a dynamiter's is his
-    /// stick's at the middle of its blast.
-    pub damage: f32,
-    /// Steps between a man's shots, and up to a quarter more at random.
-    pub reload: u32,
-    /// The chance a shot hits a man next to the shooter, falling to `hit_far`
-    /// at the edge of the range. A dynamiter's is the chance his stick lands on
-    /// the spot, not up to `tnt.scatter` off it.
-    pub hit_near: f32,
-    pub hit_far: f32,
-    /// Money to recruit a squad (M2).
-    pub cost: u32,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SquadsTuning {
-    /// Pixels between the men of a formation.
-    pub spacing: f32,
-    pub pistolero: KindTuning,
-    pub rifleman: KindTuning,
-    pub dynamiter: KindTuning,
-}
-
-impl SquadsTuning {
-    pub fn of(&self, kind: Kind) -> &KindTuning {
-        match kind {
-            Kind::Pistolero => &self.pistolero,
-            Kind::Rifleman => &self.rifleman,
-            Kind::Dynamiter => &self.dynamiter,
-        }
-    }
-}
+use crate::wagons;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Man {
@@ -138,6 +23,27 @@ pub struct Man {
     pub facing_left: bool,
     /// Steps left of his firing pose.
     pub aim: u32,
+    /// Shots left of the fire in hand, `gap` steps apart; 0 between fires.
+    pub burst: u32,
+    /// The way he faces, in radians, 0 right, between -π and π: a wagon turns
+    /// to it, a man only looks left or right.
+    pub heading: f32,
+}
+
+impl Man {
+    /// A man of `team` at full `hp`, facing the enemy's side.
+    pub fn new(pos: Vec2, hp: f32, team: Team) -> Man {
+        Man {
+            pos,
+            hp,
+            reload: 0,
+            walk: 0,
+            facing_left: team == Team::Red,
+            aim: 0,
+            burst: 0,
+            heading: if team == Team::Red { std::f32::consts::PI } else { 0.0 },
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -190,16 +96,7 @@ impl Squad {
     pub fn new(id: u32, team: Team, kind: Kind, pos: Vec2, tuning: &SquadsTuning) -> Squad {
         let kt = tuning.of(kind);
         let n = kt.men as usize;
-        let men = (0..n)
-            .map(|i| Man {
-                pos: pos + slot(i, n, tuning.spacing),
-                hp: kt.hp,
-                reload: 0,
-                walk: 0,
-                facing_left: team == Team::Red,
-                aim: 0,
-            })
-            .collect();
+        let men = (0..n).map(|i| Man::new(pos + slot(i, n, tuning.spacing), kt.hp, team)).collect();
         Squad {
             id,
             team,
@@ -231,7 +128,7 @@ impl Squad {
         self.path_goal = None;
     }
 
-    /// The box round its men's feet and bodies.
+    /// The box round its men's feet and bodies, or its wagon.
     pub fn bounds(&self) -> Rect {
         let mut lo = self.pos;
         let mut hi = self.pos;
@@ -239,12 +136,14 @@ impl Squad {
             lo = vec2(lo.x.min(man.pos.x), lo.y.min(man.pos.y));
             hi = vec2(hi.x.max(man.pos.x), hi.y.max(man.pos.y));
         }
-        Rect::new(lo.x - 4.0, lo.y - 11.0, hi.x - lo.x + 8.0, hi.y - lo.y + 12.0)
+        let body = self.kind.body();
+        Rect::new(lo.x + body.x, lo.y + body.y, hi.x - lo.x + body.w, hi.y - lo.y + body.h)
     }
 
     /// Whether a world point is on one of its men.
     pub fn hit_by(&self, p: Vec2) -> bool {
-        self.men.iter().any(|man| Rect::new(man.pos.x - 4.0, man.pos.y - 11.0, 8.0, 12.0).contains(p))
+        let body = self.kind.body();
+        self.men.iter().any(|man| Rect::new(man.pos.x + body.x, man.pos.y + body.y, body.w, body.h).contains(p))
     }
 
     /// The distance from `p` to its nearest man.
@@ -267,7 +166,7 @@ pub fn slot(i: usize, n: usize, spacing: f32) -> Vec2 {
 }
 
 /// Each squad's step: drop finished orders, walk the order in hand, and bring
-/// the men to their places.
+/// the men to their places, a wagon turning the way it rolls.
 pub fn step(squads: &mut [Squad], terrain: &Terrain, tuning: &SquadsTuning) {
     let others: Vec<(u32, Vec2)> = squads.iter().map(|squad| (squad.id, squad.pos)).collect();
     let near: Vec<(u32, Vec<Vec2>)> =
@@ -385,6 +284,10 @@ pub fn step(squads: &mut [Squad], terrain: &Terrain, tuning: &SquadsTuning) {
                 if (man.pos.x - before.x).abs() > pace * 0.25 {
                     man.facing_left = man.pos.x < before.x;
                 }
+                let moved = man.pos - before;
+                if squad.kind.wagon() && moved.length() > pace * 0.25 {
+                    man.heading = wagons::turn(man.heading, moved.y.atan2(moved.x), tuning.wagon_turn * DT);
+                }
             } else {
                 man.walk = 0;
             }
@@ -405,11 +308,16 @@ pub fn frame(man: &Man) -> u32 {
 
 const SELECTED: Color = Color::hex(0xe8f070);
 
-/// The men, lowest on the screen last, with marks under the selected ones and
-/// a bar of the men left over a squad that has lost some or is selected.
+/// The men and wagons, lowest on the screen last, with marks under the
+/// selected ones and a bar of the men left, or the wagon's hit points, over a
+/// squad that has lost some or is selected.
 pub fn draw(d: &mut DrawList, squads: &[Squad], selected: &[u32], tuning: &SquadsTuning) {
     for squad in squads {
         if selected.contains(&squad.id) {
+            if squad.kind.wagon() {
+                wagons::draw_selected(d, squad);
+                continue;
+            }
             for man in &squad.men {
                 d.rect(Rect::new(man.pos.x.floor() - 3.0, man.pos.y.floor(), 7.0, 1.0), SELECTED)
                     .tag("selected", squad.id);
@@ -426,6 +334,10 @@ pub fn draw(d: &mut DrawList, squads: &[Squad], selected: &[u32], tuning: &Squad
     for (_, si, mi) in order {
         let squad = &squads[si];
         let man = &squad.men[mi];
+        if squad.kind.wagon() {
+            wagons::draw(d, squad, man);
+            continue;
+        }
         d.sprite(squad.kind.sprite(squad.team), man.pos)
             .frame(frame(man))
             .flip_x(man.facing_left)
@@ -437,7 +349,14 @@ pub fn draw(d: &mut DrawList, squads: &[Squad], selected: &[u32], tuning: &Squad
         }
     }
     for squad in squads {
-        let full = tuning.of(squad.kind).men as usize;
+        let kt = tuning.of(squad.kind);
+        let full = kt.men as usize;
+        if squad.kind.wagon() {
+            if selected.contains(&squad.id) || squad.men[0].hp < kt.hp {
+                wagons::draw_bar(d, squad, kt.hp);
+            }
+            continue;
+        }
         if selected.contains(&squad.id) || squad.men.len() < full {
             let b = squad.bounds();
             let w = (full * 2) as f32;

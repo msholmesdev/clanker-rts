@@ -1,0 +1,126 @@
+# Written by scripts/team_colors.py from wagons.sprites: edit that, not this.
+
+sprite gunner_red
+origin 12 6
+rotsprite 32
+shade topleft
+outline ramp k
+part bed
+WWWWWWWWWWWWWWWW
+WoxxoooxxoooxxOW
+WxhhxoxhhxoxhhxW
+WxhJxoxJhxoxhJxW
+WoxxoooxxoooxxOW
+WooooooooooooooW
+WoGGGGGoGGGGGooW
+WWWWWWWWWWWWWWWW
+
+part wheel_a
+kgGk
+kGgk
+
+part wheel_b
+kGgk
+kgGk
+
+part wheel_c
+kGGk
+kggk
+
+part shaft
+WWWWW
+
+part horse_a
+hhhhhH.
+JhhhhHH
+hhhhhH.
+
+part horse_b
+hhhhH..
+JhhhhHH
+hhhhH..
+
+part flash
+fU
+
+part wreck
+.WWWW.WWkWWW.WW.
+WkooWookoWookooW
+WokkooWoookkoo.W
+.ooookkoooWoookW
+Wookoooo.kooooW.
+WkooWoookoWookoW
+Wooo.WokkoooWooW
+.WW.WWWW.WWkWWW.
+
+pose wheel_a 2 0 wheel_a 10 0 wheel_a 2 10 wheel_a 10 10 bed 0 2 shaft 16 5 horse_a 17 2 horse_a 17 7
+pose wheel_b 2 0 wheel_b 10 0 wheel_b 2 10 wheel_b 10 10 bed 0 2 shaft 16 5 horse_b 17 2 horse_a 17 7
+pose wheel_c 2 0 wheel_c 10 0 wheel_c 2 10 wheel_c 10 10 bed 0 2 shaft 16 5 horse_a 17 2 horse_b 17 7
+pose wheel_b 2 0 wheel_b 10 0 wheel_b 2 10 wheel_b 10 10 bed 0 2 shaft 16 5 horse_b 17 2 horse_b 17 7
+pose wheel_a 2 0 wheel_a 10 0 wheel_a 2 10 wheel_a 10 10 bed 0 2 shaft 16 5 horse_a 17 2 horse_a 17 7 flash 4 1 flash 12 1 flash 8 8
+pose wheel_c 10 0 wreck 0 2 wheel_a 3 10
+
+sprite gatling_red
+origin 12 6
+rotsprite 32
+shade topleft
+outline ramp k
+part bed
+GGGGGGGGGGGGGGGG
+GxxxxxxxxxxxxxxG
+GxooGGGGooooaaxG
+GxoGgggLLLLLLLLL
+GxoGgggLLLLLLLLL
+GxooGGGGooooooxG
+GxxxxxxxxxxxxxxG
+GGGGGGGGGGGGGGGG
+
+part wheel_a
+kgGk
+kGgk
+
+part wheel_b
+kGgk
+kgGk
+
+part wheel_c
+kGGk
+kggk
+
+part shaft
+WWWWW
+
+part barrel
+LL
+LL
+
+part horse_a
+hhhhhH.
+JhhhhHH
+hhhhhH.
+
+part horse_b
+hhhhH..
+JhhhhHH
+hhhhH..
+
+part flash
+fU
+Uf
+
+part wreck
+.GGGG.GGkGGG.GG.
+GkxxGxxkxGxxkxxG
+GokkooWGGLLkoo.W
+.oooGkkgLLWooo.k
+Gookgggg.kLLooG.
+GkooWoookoWookoG
+GxxxkGxkkxxxGxxG
+.GG.GGGG.GGkGGG.
+
+pose wheel_a 2 0 wheel_a 10 0 wheel_a 2 10 wheel_a 10 10 shaft 16 5 bed 0 2 barrel 16 5 horse_a 17 2 horse_a 17 7
+pose wheel_b 2 0 wheel_b 10 0 wheel_b 2 10 wheel_b 10 10 shaft 16 5 bed 0 2 barrel 16 5 horse_b 17 2 horse_a 17 7
+pose wheel_c 2 0 wheel_c 10 0 wheel_c 2 10 wheel_c 10 10 shaft 16 5 bed 0 2 barrel 16 5 horse_a 17 2 horse_b 17 7
+pose wheel_b 2 0 wheel_b 10 0 wheel_b 2 10 wheel_b 10 10 shaft 16 5 bed 0 2 barrel 16 5 horse_b 17 2 horse_b 17 7
+pose wheel_a 2 0 wheel_a 10 0 wheel_a 2 10 wheel_a 10 10 shaft 16 5 bed 0 2 barrel 16 5 flash 18 5 horse_a 17 2 horse_a 17 7
+pose wheel_c 10 0 wreck 0 2 wheel_a 3 10

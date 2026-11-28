@@ -2,7 +2,7 @@
 # changes one for one run, and `cargo play` applies an edit when it is saved.
 
 # `title`, or a start of src/scenarios.rs: match, skirmish, cover, path, crowd, claim, siege,
-# dynamite.
+# dynamite, wagons.
 start = "title"
 
 [view]
@@ -11,6 +11,7 @@ edge_speed = 300.0
 
 [squads]
 spacing = 7.0       # pixels between the men of a formation
+wagon_turn = 3.0    # radians a second a wagon turns
 
 [squads.pistolero]
 men = 5
@@ -18,9 +19,12 @@ hp = 10.0
 speed = 34.0        # pixels a second
 range = 50.0        # pixels
 damage = 2.0
-reload = 40         # steps between shots, and up to a quarter more
+reload = 40         # steps between fires, and up to a quarter more
+shots = 1           # shots a fire, `gap` steps apart
+gap = 0
 hit_near = 0.8
 hit_far = 0.45
+small_arms = 1.0    # the share of a shot's damage it takes
 cost = 100
 
 [squads.rifleman]
@@ -30,8 +34,11 @@ speed = 20.0
 range = 110.0
 damage = 3.0
 reload = 90
+shots = 1
+gap = 0
 hit_near = 0.7
 hit_far = 0.5
+small_arms = 1.0
 cost = 120
 
 [squads.dynamiter]  # throws TNT, [tnt]: damage at the blast's middle, hit_near the
@@ -41,9 +48,40 @@ speed = 30.0
 range = 75.0
 damage = 3.0
 reload = 300
+shots = 1
+gap = 0
 hit_near = 0.8
 hit_far = 0.4
+small_arms = 1.0
 cost = 150
+
+[squads.gunner]     # a wagon of riflemen, firing on the move: men = 1, the wagon
+men = 1
+hp = 60.0
+speed = 52.0
+range = 95.0
+damage = 2.5
+reload = 80
+shots = 3           # its three riflemen, one after another
+gap = 10
+hit_near = 0.6
+hit_far = 0.35
+small_arms = 0.25   # planks: small arms do little, TNT much ([tnt] wagon)
+cost = 200
+
+[squads.gatling]    # slow and tough, its burst strong against men
+men = 1
+hp = 90.0
+speed = 16.0
+range = 100.0
+damage = 3.0
+reload = 40
+shots = 12
+gap = 3
+hit_near = 0.75
+hit_far = 0.5
+small_arms = 0.2
+cost = 260
 
 [cover]
 reach = 10.0        # pixels from a man toward the shooter that cover counts
@@ -79,4 +117,5 @@ edge = 0.3          # the share of the damage left at the radius
 scatter = 14.0      # pixels off the spot a stick that misses lands, at most
 cover = 7.0         # a blast's damage to fences and barrels, times a man's
 fort = 5.0          # and to a fort
+wagon = 4.0         # and to a wagon
 crater_for = 1200   # steps a crater stays
