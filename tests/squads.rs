@@ -89,7 +89,7 @@ fn men_keep_their_walk_while_the_squad_walks() {
         common::step(&mut world, Input::NONE);
         for squad in world.squads.iter().filter(|squad| squad.moving) {
             for (i, man) in squad.men.iter().enumerate() {
-                let frame = rts::squads::frame(man);
+                let frame = rts::figures::frame(man);
                 assert!(
                     (1..=3).contains(&frame),
                     "step {n}: man {i} of a walking {:?} squad has frame {frame}",
@@ -97,5 +97,24 @@ fn men_keep_their_walk_while_the_squad_walks() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn every_man_and_wagon_casts_a_shadow_under_his_sprite() {
+    use rts::squads::Kind;
+    let mut world = common::world("wagons");
+    world.spawn(Team::Blue, Kind::Dynamiter, vec2(500.0, 700.0));
+    let mut list = DrawList::new();
+    world.draw(&mut list);
+    let commands = list.commands();
+    for squad in &world.squads {
+        let tag = |c: &Command, kind: &str| c.tag.is_some_and(|t| t.kind == kind && t.id == squad.id);
+        let shadows: Vec<usize> = (0..commands.len()).filter(|i| tag(&commands[*i], "shadow")).collect();
+        assert!(!shadows.is_empty(), "squad {} casts no shadow", squad.id);
+        assert!(shadows.iter().all(|i| commands[*i].blend == Blend::Multiply), "squad {}'s shadow covers", squad.id);
+        let team = rts::figures::team_tag(squad.team);
+        let first_sprite = (0..commands.len()).find(|i| tag(&commands[*i], team)).expect("the squad is drawn");
+        assert!(shadows.iter().all(|i| *i < first_sprite), "squad {}'s shadow is over its men", squad.id);
     }
 }

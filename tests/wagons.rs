@@ -60,6 +60,37 @@ fn the_gun_wagon_fires_on_the_move_and_riflemen_do_not() {
 }
 
 #[test]
+fn the_gun_wagon_keeps_away_from_the_squad_it_attacks_and_fires_as_it_goes() {
+    let mut world = empty();
+    let gunner = world.spawn(Team::Blue, Kind::Gunner, OPEN + vec2(-40.0, 0.0));
+    let pistols = world.spawn(Team::Red, Kind::Pistolero, OPEN + vec2(40.0, 0.0));
+    world.squads.iter_mut().find(|squad| squad.id == gunner).unwrap().order(Order::Attack { squad: pistols }, false);
+    // The pistoleros chase it, the player's order.
+    world.squads.iter_mut().find(|squad| squad.id == pistols).unwrap().order(Order::Attack { squad: gunner }, false);
+    let range = world.tuning.squads.of(Kind::Gunner).range;
+    let reach = world.tuning.squads.of(Kind::Pistolero).range;
+    let (mut nearest, mut shots, mut backing) = (f32::INFINITY, 0, 0);
+    for n in 0..600 {
+        let events = common::step(&mut world, Input::NONE);
+        world.check_invariants().unwrap();
+        shots += shots_by(&events, gunner);
+        let (Some(wagon), Some(foe)) = (world.squad(gunner), world.squad(pistols)) else { break };
+        let d = foe.distance_to(wagon.pos);
+        // Once it has had time to start off, the pistoleros never reach it.
+        if n > 60 {
+            nearest = nearest.min(d);
+        }
+        if wagon.moving && d < range * 0.7 {
+            backing += 1;
+        }
+    }
+    assert!(nearest > reach, "the pistoleros came within {nearest:.0} of the wagon, their reach {reach}");
+    assert!(backing > 60, "the wagon backed off on {backing} steps");
+    assert!(shots >= 10, "the wagon fired {shots} shots");
+    assert!(world.squad(gunner).is_some_and(|wagon| wagon.men[0].hp == world.tuning.squads.of(Kind::Gunner).hp));
+}
+
+#[test]
 fn a_fire_is_a_burst_of_shots_gap_steps_apart_then_the_reload() {
     let mut world = empty();
     let gatling = world.spawn(Team::Blue, Kind::Gatling, OPEN);
@@ -81,11 +112,11 @@ fn a_fire_is_a_burst_of_shots_gap_steps_apart_then_the_reload() {
 
 #[test]
 fn the_gatling_beats_infantry_faster_than_riflemen_of_its_cost() {
-    // The steps blue takes to finish a red rifle squad 90 off, and what is
-    // left of blue's hit points as a share.
+    // The steps blue takes to finish a red rifle squad 80 off, in the range
+    // of both, and what is left of blue's hit points as a share.
     let duel = |blue: &[Kind]| {
         let mut world = empty();
-        let red = world.spawn(Team::Red, Kind::Rifleman, OPEN + vec2(50.0, 0.0));
+        let red = world.spawn(Team::Red, Kind::Rifleman, OPEN + vec2(40.0, 0.0));
         for (i, kind) in blue.iter().enumerate() {
             world.spawn(Team::Blue, *kind, OPEN + vec2(-40.0, i as f32 * 30.0 - 15.0 * (blue.len() - 1) as f32));
         }
@@ -248,7 +279,8 @@ fn wagons_are_recruited_from_the_panel_and_shown_by_their_hit_points() {
     let id = *id;
     assert_eq!(world.economy.money(Team::Blue), 300);
     let squad = world.squad(id).unwrap();
-    assert_eq!((squad.men.len(), squad.men[0].hp), (1, 60.0));
+    let hp = world.tuning.squads.gunner.hp;
+    assert_eq!((squad.men.len(), squad.men[0].hp), (1, hp));
     let n = run_until(&mut world, 300, |w| w.squad(id).is_some_and(|squad| squad.orders.is_empty()));
     assert!(n < 300, "the wagon rolled out of the gate");
 
@@ -263,7 +295,7 @@ fn wagons_are_recruited_from_the_panel_and_shown_by_their_hit_points() {
             _ => None,
         })
         .collect();
-    assert!(texts.contains(&"Gun wagon") && texts.contains(&"60/60 hp"), "{texts:?}");
+    assert!(texts.contains(&"Gun wagon") && texts.contains(&format!("{hp}/{hp} hp").as_str()), "{texts:?}");
 }
 
 #[test]

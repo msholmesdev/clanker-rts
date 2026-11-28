@@ -13,6 +13,7 @@ pub mod ai;
 pub mod combat;
 pub mod control;
 pub mod economy;
+pub mod figures;
 pub mod hud;
 pub mod kinds;
 pub mod scenarios;
@@ -326,7 +327,7 @@ impl Game for World {
         tnt::draw_craters(d, &self.combat.tnt, self.clock);
         combat::draw_fallen(d, &self.combat);
         wagons::draw_dust(d, &self.wagons, self.clock);
-        squads::draw(d, &self.squads, &self.control.selected, &self.tuning.squads);
+        figures::draw(d, &self.squads, &self.control.selected, &self.tuning.squads);
         combat::draw_tracers(d, &self.combat);
         tnt::draw(d, &self.combat.tnt, self.clock);
         control::draw_world(d, &self.control, self.tick, self.tuning.tnt.radius);

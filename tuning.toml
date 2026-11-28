@@ -32,8 +32,8 @@ men = 5
 hp = 10.0
 speed = 20.0
 range = 110.0
-damage = 3.0
-reload = 90
+damage = 3.25
+reload = 80
 shots = 1
 gap = 0
 hit_near = 0.7
@@ -57,10 +57,10 @@ cost = 150
 
 [squads.gunner]     # a wagon of riflemen, firing on the move: men = 1, the wagon
 men = 1
-hp = 60.0
+hp = 75.0
 speed = 52.0
 range = 95.0
-damage = 2.5
+damage = 3.5
 reload = 80
 shots = 3           # its three riflemen, one after another
 gap = 10
@@ -71,16 +71,16 @@ cost = 200
 
 [squads.gatling]    # slow and tough, its burst strong against men
 men = 1
-hp = 90.0
+hp = 80.0
 speed = 16.0
-range = 100.0
-damage = 3.0
+range = 90.0
+damage = 2.0
 reload = 40
-shots = 12
+shots = 10
 gap = 3
 hit_near = 0.75
 hit_far = 0.5
-small_arms = 0.2
+small_arms = 0.3
 cost = 260
 
 [cover]
@@ -117,7 +117,7 @@ edge = 0.3          # the share of the damage left at the radius
 scatter = 14.0      # pixels off the spot a stick that misses lands, at most
 cover = 7.0         # a blast's damage to fences and barrels, times a man's
 fort = 5.0          # and to a fort
-wagon = 4.0         # and to a wagon
+wagon = 3.0         # and to a wagon
 crater_for = 1200   # steps a crater stays
 
 [ai]                # the computer, in `match` and the game

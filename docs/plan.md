@@ -2,9 +2,9 @@
 
 ## Status
 
-Written by session 6, 2026-11-28. Read this first, then the milestone in hand.
+Written by session 7, 2026-11-28. Read this first, then the milestone in hand.
 
-- Milestone in hand: **M6, finish**. The first art and sound pass is built (see "M6 so far" at the end); balance, the controls on the title, and what the owner finds are not.
+- Milestone in hand: **M6, finish**, done but for the owner: balance, the title's controls and the figures' shadows are built (see "M6 as built" at the end). What is left is what the owner finds by playing and listening, and the art left open below.
 - M1 to M5 are done: see "M1 as built" to "M5 as built" below for what each left and how it is checked.
 - Known wrong or thin: see "Open" at the end of each "as built".
 
@@ -60,6 +60,12 @@ Decided in session 6, at the owner's word (the sounds were "Galaga, not a wester
 - The ground is drawn in layers: six sands of noise, wide multiplied patches of hardpan, the map's tiles (rock as red sandstone mesas with cliff faces, dry grass, worn trails from each gate to the claims, scatter of plants and stones, mesquite and saguaros on cells of their own), then the mesas' shadows to the bottom right, multiplied. The palette's rock ramp is now sandstone; water and flame took blue-light and gold to make room for two sages.
 - Buildings take more room than their cells, upward, over the same solid cells and gate, so nothing the game does changes: the fort is 72x82 over its 48x48, the claim buildings stand at the back of their ring.
 - Wagons are drawn side on, as the men are, flipped by `wagons::faces_left`; the heading still turns in the state as M4 made it, and nothing reads the sprite's angle. The M4 decision to draw them from above with `rotate` is undone.
+
+Decided in session 7:
+
+- Balance is judged by `tests/balance.rs`: duels of each kind against each other at 600 a side in the open, each side sent at the nearest enemy, scored by the share of its worth each side has left. Every kind beats one kind and loses to another (a test asserts five pairs), and no kind's mean margin is past 0.2. A duel is a charge in the open, so it says nothing of cover, claims or forts.
+- A wagon that fires on the move (the gun wagon), on an attack order, backs away from the squad it attacks when nearer than `squads::KITE` (0.7) of its range, straight away or aslant past rock, and fires as it goes. Slower squads cannot close on it; riflemen out-range it.
+- The blue bias of M5 was the sample: over seeds 1 to 20 self-play is 10 to 10 before the retune and 8 to 12 after.
 
 ## Milestones
 
@@ -204,15 +210,39 @@ Open: known thin, none of it wrong by a test.
 - A thought that gives many orders is the slowest step, up to 9 ms; spreading the orders over steps would cut it.
 - The owner has not played M1 to M5 yet.
 
-## M6 so far
+## M6 as built
 
-Session 6, 2026-11-28: the first art and sound pass. `cargo test` (70 tests) and `cargo lint` pass; `cargo sim check --set start=match --frames 1800` and `--set start=wagons --frames 900`, and `cargo sim fuzz --set start=match --runs 20` pass. Nobody has heard the sounds: `cargo sim sound` gives their numbers and pictures, and the owner should listen in `cargo play`.
+Sessions 6 and 7, 2026-11-28. `cargo test` (74 tests, and three ignored: `step_cost`, `duel_table`, `self_play_table`) and `cargo lint` pass; `cargo sim check --set start=match --frames 1800`, the same with `--set ai.blue=true --frames 3600`, `--set start=wagons --frames 900` and `--from scripts/routes/route_won.json`, and `cargo sim fuzz` of 20 runs over `match` and 30 over `wagons` pass. The route still wins at frame 5893. Nobody has heard the sounds: `cargo sim sound` gives their numbers and pictures, and the owner should listen in `cargo play`.
+
+Session 6, the art and sound pass:
 
 - The scripts: `make_sounds.py`, `make_ground.py`, `make_buildings.py`, `make_wagons.py`, as AGENTS.md lists. `ClaimKind::flag` places each claim's flag on its building, by the numbers `make_buildings.py` prints. A wagon's body box (clicks, its selection, its bar) is 36x22 to cover the horses.
 - The `look` line of a match's first frame went from 41% one color to 18%.
 
+Session 7, balance, the title and shadows:
+
+- `tests/balance.rs`: `cargo test --release --test balance -- --ignored --nocapture` prints the duel table and 20 seeds of self-play; `BALANCE_SET="squads.gatling.damage=2.5 tnt.wagon=4"` tries numbers, as `--set` takes them, without editing `tuning.toml`. Each takes a few seconds in release.
+- Before, the Gatling beat every kind but dynamiters by margins of 0.8, and the gun wagon beat none (mean margins 0.60 and -0.71). Retuned: riflemen 3.25 damage on a reload of 80; the gun wagon 3.5 damage and 75 hit points, and its back-off; the Gatling 2 damage, 10 shots, range 90, 80 hit points, small arms 0.3; `tnt.wagon` 3. The table now, blue's kind a row, red's a column, and the mean:
+
+  ```
+              Pistoleros   Riflemen Dynamiters  Gun wagon    Gatling
+   Pistoleros      -0.05       0.23       0.37      -0.49      -0.42   -0.08
+     Riflemen      -0.28      -0.13       0.24       0.08      -0.41   -0.11
+   Dynamiters      -0.32      -0.26      -0.01      -0.35       0.55   -0.09
+    Gun wagon       0.48       0.16       0.28       0.02      -0.49    0.09
+      Gatling       0.41       0.40      -0.56       0.50       0.03    0.19
+  ```
+
+  Pistoleros beat riflemen and dynamiters close up, riflemen dynamiters, dynamiters the Gatling, the gun wagon pistoleros and dynamiters by keeping off, the Gatling infantry and the gun wagon. The diagonal is not 0 to about 0.13: the ground of the duel is not the same both sides.
+- Self-play over seeds 1 to 20: blue 8, red 12, the median match 17169 frames, 4¾ minutes (12872 before). The step costs 0.02 to 0.035 ms on the mean, 4 to 7 ms at worst.
+- The title lists every control in two columns (`hud::CONTROLS`), the rule of the claims, and a blinking prompt on the panel.
+- Each man and wagon casts a shadow, multiplied, to the bottom right, under every figure. Drawing the figures moved from `squads.rs` to `figures.rs`, which kept `squads.rs` under 400 lines.
+
 Open:
 
+- The owner has not played or heard any of it. What the owner finds is the rest of M6.
 - The fort's footprint is still 6x6 cells; the owner said buildings may take more room. Making the solid cells bigger moves the gate and the recruits' spot and needs the route searched again.
-- Units walk over the claim buildings and the trees, which are not solid. The far horse is mostly hidden by the near one. The ruin of the fort is thin. The men cast no shadows.
-- Balance from the self-play numbers, the controls on the title, and the blue bias of M5's open list are still to do.
+- Units walk over the claim buildings and the trees, which are not solid. The far horse is mostly hidden by the near one. The ruin of the fort is thin.
+- The `look` line still puts a squad of blue dynamiters on the trail at contrast 1.0: grey hats and brown on brown ground.
+- The computer's dynamiters still blast its own men, its attackers trickle in, it never pulls back to mend, and its plan was not retuned with the kinds. Nothing kites but the gun wagon, and only on an attack order; an idle one stands.
+- A squad fired on from beyond its range still does not answer (M1's open list), so a Gatling, now out-ranged by riflemen, stands under their fire unless ordered.

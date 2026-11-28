@@ -11,7 +11,8 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::squads::{self, Man, Squad, team_tag};
+use crate::figures::{self, team_tag};
+use crate::squads::{Man, Squad};
 
 /// Steps between the bursts of dust behind a rolling wagon.
 const DUST_EVERY: u32 = 6;
@@ -78,7 +79,7 @@ const DUST: Emitter = Emitter {
 /// the way it heads.
 pub fn draw(d: &mut DrawList, squad: &Squad, man: &Man) {
     d.sprite(squad.kind.sprite(squad.team), man.pos)
-        .frame(squads::frame(man))
+        .frame(figures::frame(man))
         .flip_x(faces_left(man.heading))
         .tag(team_tag(squad.team), squad.id);
 }

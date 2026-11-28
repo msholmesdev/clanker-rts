@@ -29,16 +29,17 @@ Claim Jumpers, a real-time strategy game in the Old West, on Clanker Engine, a 2
   - `view.rs`: the screen's layout, the camera, the minimap's scale, `mirror` for red's twin of a point.
   - `terrain.rs`: the map, cover (fences, barrels), claims and forts made from its spawns; a fort's walls, gate and hit points; `path`, `open`, `slide`, `cover`; drawing the ground (sand, its patches, the map's tiles, the mesas' shadows) and the forts, broken by their damage.
   - `kinds.rs`: `Team`, `Kind` (pistolero, rifleman, dynamiter, gunner, gatling) and what each is (sprite, icon, wagon or not, fires on the move, body box), `KindTuning`, `SquadsTuning`. `squads` re-exports them.
-  - `squads.rs`: `Squad`, `Man`, `Order` (move, attack, siege, throw), `Target` (squad, fort, spot); the formation, walking the orders, drawing the men. A wagon is a squad of one man, the wagon.
+  - `squads.rs`: `Squad`, `Man`, `Order` (move, attack, siege, throw), `Target` (squad, fort, spot); the formation, walking the orders, a gun wagon backing off (`KITE`). A wagon is a squad of one man, the wagon.
+  - `figures.rs`: drawing the men and wagons over their shadows, lowest last, the selection marks and the bars; a man's `frame`, `team_tag`.
   - `wagons.rs`: a wagon's turning (`turn`), the dust behind its wheels (`Wagons`, in `World.wagons`), drawing it side on, flipped to face left when it heads left (`faces_left`), its wreck, its selection and bar.
   - `combat.rs`: choosing a target, a squad, a fort or a spot; shots in bursts of `shots`, damage after cover and a kind's `small_arms`, the gun wagon firing on the move, a standing wagon turning to its target, dynamiters' throws, a fort's fall, the fallen and wrecks, tracers. Its state holds `tnt`'s.
   - `tnt.rs`: sticks on their arc and fuse, the blast on men, wagons, cover and forts by distance, craters, bursts; drawing them and a blast's reach.
   - `control.rs`: the player's input: selection, box, groups, right-click orders (on a squad, the enemy fort, or ground), aiming a throw, the minimap; returns the panel button pressed.
   - `economy.rs`: `Economy`, the money; claims taken and contested, the pay, recruiting at the gate, men back by the fort; drawing the claims.
-  - `hud.rs`: the panel, its buttons (`Action`: recruit, stop, throw), the money, the minimap, the title, pause, win and loss screens, the pointer.
+  - `hud.rs`: the panel, its buttons (`Action`: recruit, stop, throw), the money, the minimap, the title with every control (`CONTROLS`), pause, win and loss screens, the pointer.
   - `ai.rs`: the computer opponent, a side's mind (`Ai`, `Side`, a `Duty` a squad: claim, defend, attack): it recruits by `ai.plan`, defends its fort and held claims, attacks with a group when strong enough, sends the rest to the claims; every `think_every` steps, by the orders a player gives.
   - `scenarios.rs`: the starts by name; `match` (and the title) turns the computer on as `[ai]` says, the others leave it off.
-- `tests/`: a file a system, `control.rs`, `squads.rs`, `combat.rs`, `economy.rs`, `forts.rs`, `tnt.rs`, `wagons.rs`, `ai.rs`, and `rts.rs` for the whole game (assets, starts, screens, the engine's checks). `routes.rs` replays `scripts/routes/`, where `route_won.json` goes from the title to the win. `tests/common/mod.rs` has the helpers: a world at a start, clicks and drags at pixels, `run_until`. `dependencies.rs` checks the dependencies.
+- `tests/`: a file a system, `control.rs`, `squads.rs`, `combat.rs`, `economy.rs`, `forts.rs`, `tnt.rs`, `wagons.rs`, `ai.rs`, and `rts.rs` for the whole game (assets, starts, screens, the engine's checks). `routes.rs` replays `scripts/routes/`, where `route_won.json` goes from the title to the win. `balance.rs` holds the duels of each kind against each other and self-play over seeds: `cargo test --release --test balance -- --ignored --nocapture` prints the tables, and `BALANCE_SET="key=value ..."` tries numbers. `tests/common/mod.rs` has the helpers: a world at a start, clicks and drags at pixels, `run_until`. `dependencies.rs` checks the dependencies.
 
 ## Working rules
 

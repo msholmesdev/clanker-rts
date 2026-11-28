@@ -67,3 +67,33 @@ fn shots_play_their_kind_s_sound() {
     assert_eq!(World::sound(&Event::Shot { squad: 0, kind: Kind::Pistolero }), Some("pistol"));
     assert_eq!(World::sound(&Event::Shot { squad: 0, kind: Kind::Rifleman }), Some("rifle"));
 }
+
+#[test]
+fn the_title_lists_every_control_on_the_canvas_and_none_overlaps() {
+    use rts::hud::CONTROLS;
+    let world = World::new(1, Tuning::default());
+    let mut list = DrawList::new();
+    world.draw(&mut list);
+    // Each text drawn, with its left, top and right.
+    let texts: Vec<(&str, f32, f32, f32)> = list
+        .commands()
+        .iter()
+        .filter_map(|command| match &command.op {
+            Op::Text { text, pos, .. } => Some((text.as_str(), pos.x, pos.y, pos.x + text.len() as f32 * 8.0)),
+            _ => None,
+        })
+        .collect();
+    for (control, action) in CONTROLS {
+        let find = |s: &str| texts.iter().find(|t| t.0 == s).unwrap_or_else(|| panic!("no `{s}` on the title"));
+        let (c, a) = (find(control), find(action));
+        assert_eq!(c.2, a.2, "`{control}` and `{action}` on one line");
+        assert!(c.3 + 8.0 <= a.1, "`{control}` runs into `{action}`");
+        assert!(a.3 <= 470.0, "`{action}` runs off the box");
+    }
+    for &(text, left, _, right) in &texts {
+        assert!(left >= 0.0 && right <= 480.0, "`{text}` is off the canvas");
+    }
+    for word in ["Click or press Enter to ride", "Stand on a claim to take it. Claims pay."] {
+        assert!(texts.iter().any(|t| t.0 == word), "no `{word}` on the title");
+    }
+}

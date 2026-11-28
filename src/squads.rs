@@ -1,4 +1,4 @@
-//! Squads: their men, their orders, how they walk, and how they are drawn. A
+//! Squads: their men, their orders and how they walk; `figures` draws them. A
 //! squad's `pos` is its middle, which walks the path; each man walks to his
 //! place in the squad's formation about it. A wagon is a squad of one man, the
 //! wagon. The kinds are `kinds`'; firing is `combat`'s; a wagon's turning and
@@ -174,6 +174,8 @@ pub fn step(squads: &mut [Squad], terrain: &Terrain, tuning: &SquadsTuning) {
     for squad in squads.iter_mut() {
         let kt = tuning.of(squad.kind);
         squad.moving = false;
+        // The enemy man a wagon that fires on the move backs away from.
+        let mut kite = None;
         // The order in hand, dropping those that are done.
         let dest = loop {
             match squad.orders.first() {
@@ -196,9 +198,16 @@ pub fn step(squads: &mut [Squad], terrain: &Terrain, tuning: &SquadsTuning) {
                         continue;
                     };
                     let men = near.iter().find(|(other, _)| *other == id).map(|(_, men)| men);
-                    let closest = men
-                        .map(|men| men.iter().map(|m| m.distance(squad.pos)).fold(f32::INFINITY, f32::min))
-                        .unwrap_or(f32::INFINITY);
+                    let nearest = men.and_then(|men| {
+                        men.iter().copied().min_by(|a, b| a.distance(squad.pos).total_cmp(&b.distance(squad.pos)))
+                    });
+                    let closest = nearest.map_or(f32::INFINITY, |m| m.distance(squad.pos));
+                    if squad.kind.fires_moving() && closest < kt.range * KITE {
+                        kite = nearest;
+                        squad.path.clear();
+                        squad.path_goal = None;
+                        break None;
+                    }
                     if closest <= kt.range * 0.85 {
                         squad.path.clear();
                         squad.path_goal = None;
@@ -240,6 +249,9 @@ pub fn step(squads: &mut [Squad], terrain: &Terrain, tuning: &SquadsTuning) {
                 }
             }
         };
+        if let Some(from) = kite {
+            squad.moving = back_off(&mut squad.pos, from, kt.speed * DT, terrain);
+        }
         if let Some(dest) = dest {
             let stale =
                 squad.path.is_empty() || squad.path_goal.is_none_or(|goal| goal.distance(dest) > 12.0);
@@ -295,92 +307,27 @@ pub fn step(squads: &mut [Squad], terrain: &Terrain, tuning: &SquadsTuning) {
     }
 }
 
-/// The frame of a man: 0 stand, 1 to 3 walk, 4 fire.
-pub fn frame(man: &Man) -> u32 {
-    if man.aim > 0 {
-        4
-    } else if man.walk > 0 {
-        [1, 2, 3, 2][(man.walk / 6) as usize % 4]
-    } else {
-        0
-    }
-}
+/// The share of its range within which a wagon that fires on the move, on an
+/// attack order, backs away from the squad it attacks: out of a pistol's reach
+/// and most of a stick's, while it keeps firing.
+pub const KITE: f32 = 0.7;
 
-const SELECTED: Color = Color::hex(0xe8f070);
-
-/// The men and wagons, lowest on the screen last, with marks under the
-/// selected ones and a bar of the men left, or the wagon's hit points, over a
-/// squad that has lost some or is selected.
-pub fn draw(d: &mut DrawList, squads: &[Squad], selected: &[u32], tuning: &SquadsTuning) {
-    for squad in squads {
-        if selected.contains(&squad.id) {
-            if squad.kind.wagon() {
-                wagons::draw_selected(d, squad);
-                continue;
-            }
-            for man in &squad.men {
-                d.rect(Rect::new(man.pos.x.floor() - 3.0, man.pos.y.floor(), 7.0, 1.0), SELECTED)
-                    .tag("selected", squad.id);
-            }
+/// Moves `pos` up to `step` away from `from`, or aslant when rock or the edge
+/// is behind it; whether it moved.
+fn back_off(pos: &mut Vec2, from: Vec2, step: f32, terrain: &Terrain) -> bool {
+    let away = (*pos - from).normalized();
+    if away == Vec2::ZERO {
+        return false;
+    }
+    // Straight away, then a little and a lot to either side.
+    for turn in [0.0f32, 0.6, -0.6, 1.2, -1.2, 1.6, -1.6] {
+        let (sin, cos) = turn.sin_cos();
+        let way = vec2(away.x * cos - away.y * sin, away.x * sin + away.y * cos);
+        // Room for the wagon a little way on, not only the next step.
+        if terrain.open(*pos + way * 14.0) && terrain.open(*pos + way * step) {
+            *pos += way * step;
+            return true;
         }
     }
-    let mut order: Vec<(f32, usize, usize)> = Vec::new();
-    for (si, squad) in squads.iter().enumerate() {
-        for (mi, man) in squad.men.iter().enumerate() {
-            order.push((man.pos.y, si, mi));
-        }
-    }
-    order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-    for (_, si, mi) in order {
-        let squad = &squads[si];
-        let man = &squad.men[mi];
-        if squad.kind.wagon() {
-            wagons::draw(d, squad, man);
-            continue;
-        }
-        d.sprite(squad.kind.sprite(squad.team), man.pos)
-            .frame(frame(man))
-            .flip_x(man.facing_left)
-            .tag(team_tag(squad.team), squad.id);
-        if man.aim > 9 && !squad.kind.throws() {
-            // The muzzle flash, at the gun's end.
-            let x = if man.facing_left { man.pos.x - 6.0 } else { man.pos.x + 5.0 };
-            d.rect(Rect::new(x.floor(), man.pos.y.floor() - 6.0, 2.0, 1.0), Color::hex(0xffa040));
-        }
-    }
-    for squad in squads {
-        let kt = tuning.of(squad.kind);
-        let full = kt.men as usize;
-        if squad.kind.wagon() {
-            if selected.contains(&squad.id) || squad.men[0].hp < kt.hp {
-                wagons::draw_bar(d, squad, kt.hp);
-            }
-            continue;
-        }
-        if selected.contains(&squad.id) || squad.men.len() < full {
-            let b = squad.bounds();
-            let w = (full * 2) as f32;
-            let x = (b.center().x - w / 2.0).floor();
-            let y = b.y.floor() - 3.0;
-            d.rect(Rect::new(x - 1.0, y - 1.0, w + 1.0, 3.0), Color::hex(0x1a1c2c)).tag("bar", squad.id);
-            d.rect(Rect::new(x, y, (squad.men.len() * 2) as f32 - 1.0, 1.0), squad.team.color())
-                .tag("bar", squad.id);
-        }
-    }
-    let mut debug = d.debug();
-    for squad in squads {
-        let mut from = squad.pos;
-        for p in &squad.path {
-            debug.line(from, *p, Color::hex(0xe8f070));
-            from = *p;
-        }
-    }
-}
-
-/// The tag of a team's men, so `--pick` and the look line name them.
-pub fn team_tag(team: Team) -> &'static str {
-    match team {
-        Team::Blue => "blue",
-        Team::Red => "red",
-    }
+    false
 }

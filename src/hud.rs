@@ -109,7 +109,7 @@ pub fn button(world: &World, action: Action) -> Button {
 pub fn draw(d: &mut DrawList, world: &World) {
     match world.screen {
         Screen::Title => {
-            draw_title(d);
+            draw_title(d, world.tick);
             draw_pointer(d, world);
         }
         Screen::Play | Screen::Paused => {
@@ -157,29 +157,55 @@ fn centered(d: &mut DrawList, y: f32, text: &str, color: Color) {
     d.text(vec2(x, y), text, color).tag("hud", 0);
 }
 
-fn draw_title(d: &mut DrawList) {
+/// Every control, as the title lists it: what to press, then what it does.
+/// Each fits the title's two columns, `CONTROL_W` and the rest of the box.
+pub const CONTROLS: [(&str, &str); 9] = [
+    ("Left click, drag", "select squads; Shift adds"),
+    ("Right click", "move there; on red: attack"),
+    ("Shift+right", "queue it after the last order"),
+    ("Panel buttons", "recruit at your fort's gate"),
+    ("THROW, click", "dynamiters blast the spot"),
+    ("Minimap", "click: look; right click: send"),
+    ("Ctrl+digit", "keep a group; digit: select it"),
+    ("Arrows, WASD", "look about, or point at an edge"),
+    ("Enter", "pause"),
+];
+
+/// The left of the title's box of controls, the width of its first column,
+/// and the step from one line to the next.
+const CONTROLS_X: f32 = 24.0;
+const CONTROL_W: f32 = 144.0;
+const CONTROLS_STEP: f32 = 13.0;
+
+fn draw_title(d: &mut DrawList, tick: u32) {
     d.rect(Rect::new(0.0, 0.0, SCREEN_W, SCREEN_H), Color::rgba(26, 28, 44, 170)).tag("hud", 0);
-    d.rect(Rect::new(40.0, 120.0, SCREEN_W - 80.0, 100.0), Color::rgba(26, 28, 44, 220)).tag("hud", 0);
-    d.rect_outline(Rect::new(40.0, 120.0, SCREEN_W - 80.0, 100.0), PANEL_EDGE).tag("hud", 0);
     d.rect(Rect::new(0.0, VIEW_H, SCREEN_W, SCREEN_H - VIEW_H), PANEL).tag("hud", 0);
+    d.rect(Rect::new(0.0, VIEW_H, SCREEN_W, 1.0), PANEL_EDGE).tag("hud", 0);
     d.gradient(
-        Rect::new(0.0, 60.0, SCREEN_W, 48.0),
+        Rect::new(0.0, 12.0, SCREEN_W, 46.0),
         &[Color::hex(0x2e1c14), Color::hex(0x4a2c1c), Color::hex(0x2e1c14)],
     )
     .tag("hud", 0);
-    centered(d, 70.0, "C L A I M   J U M P E R S", GOLD);
-    centered(d, 88.0, "Hold the claims. Burn their fort.", TEXT);
-    let lines = [
-        "Left click or drag: select     Shift: add",
-        "Right click: move, attack      Shift: queue",
-        "THROW, then left click: dynamite a spot",
-        "Ctrl+digit: keep group   digit: select it",
-        "Arrows, WASD or the edge: look    Enter: pause",
-    ];
-    for (i, line) in lines.iter().enumerate() {
-        centered(d, 130.0 + i as f32 * 12.0, line, DIM);
+    centered(d, 22.0, "C L A I M   J U M P E R S", GOLD);
+    centered(d, 40.0, "Hold the claims. Burn their fort.", TEXT);
+
+    let rows = CONTROLS.len() as f32;
+    let tall = rows * CONTROLS_STEP + 34.0;
+    let r = Rect::new(CONTROLS_X - 10.0, 66.0, SCREEN_W - 2.0 * (CONTROLS_X - 10.0), tall);
+    d.rect(r, Color::rgba(26, 28, 44, 220)).tag("hud", 0);
+    d.rect_outline(r, PANEL_EDGE).tag("hud", 0);
+    for (i, (control, action)) in CONTROLS.iter().enumerate() {
+        let y = r.y + 8.0 + i as f32 * CONTROLS_STEP;
+        d.text(vec2(CONTROLS_X, y), *control, GOLD).tag("hud", 0);
+        d.text(vec2(CONTROLS_X + CONTROL_W, y), *action, TEXT).tag("hud", 0);
     }
-    centered(d, 200.0, "Click or press Enter to ride", TEXT);
+    let y = r.y + 12.0 + rows * CONTROLS_STEP;
+    d.rect(Rect::new(r.x + 6.0, y - 4.0, r.w - 12.0, 1.0), PANEL_EDGE).tag("hud", 0);
+    centered(d, y + 2.0, "Stand on a claim to take it. Claims pay.", DIM);
+    // The prompt blinks, a second on and a third of one off.
+    if tick % 80 < 60 {
+        centered(d, VIEW_H + 16.0, "Click or press Enter to ride", TEXT);
+    }
 }
 
 fn draw_panel(d: &mut DrawList, world: &World) {
