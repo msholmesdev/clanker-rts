@@ -16,12 +16,15 @@ A game on Clanker Engine, a 2D engine in Rust made for AI agents: everything is 
 - The game steps at a fixed 60 Hz. Frame 0 is the state after `new`, frame N the state after N steps.
 - `src/lib.rs` is the game, a `World` that implements the engine's `Game`. `tuning.toml` holds its tuning, `bg_color = "#202838"`, the clear color. Asset files go in `assets/`, which does not exist yet.
 - The buttons are `left`, `right`, `up`, `down`, `a`, `b` and `start`. In the window: arrows or WASD, Space or Z for `a`, X for `b`, Enter for `start`. Game code reads `Input`, never keys.
-- The mouse is read only by a game that sets `Game::POINTER`: then `Input` has the left, right and middle buttons and the pointer in canvas pixels, and scripts write it as `mouse_left@120,40`. The guide has the rest.
+- The mouse is read only by a game that sets `Game::POINTER`: then `Input` has the left, right and middle buttons and the pointer in canvas pixels, and scripts write it as `mouse_left@120,40`. Shift, Ctrl, the digit keys and the mouse wheel are read only by a game that sets `Game::KEYS`, and scripts write them as `shift+mouse_left@120,40`, `ctrl+3` and `wheel_down`. The guide has the rest.
 - `tests/dependencies.rs` checks the dependencies, and `tests/rts.rs` the assets folder and the cleared canvas.
+- `docs/plan.md` holds the milestones and, at its top, the status: where the last session stopped.
+- The modules of `src/`, one line each: only `lib.rs` so far.
 
 ## Working rules
 
 - Change only this folder. The engine is read-only.
+- This game is built over several sessions. Read this file and the status in `docs/plan.md` before any code. Before the session ends, bring the status and the list of modules above up to date, and commit.
 - Check the engine's API against its guide and source, not memory.
 - Write tests with the code. A feature without a headless test is not finished.
 - Keep tool output short by default, because it lands in an agent's context. Write full dumps to files.
