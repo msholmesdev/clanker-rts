@@ -65,4 +65,69 @@ g......
 g......
 G......
 
+part logs_h_broken
+WOo.....
+Woo..Wo.
+WooW.Wo.
+WWWW.WW.
+
+part logs_v_broken
+....
+.ooW
+oooW
+WWWW
+OooW
+.o.W
+....
+..WW
+
+part tower_broken
+..........
+..........
+..........
+.W..W.....
+WOW.Wo.W..
+WOOOkooo.W
+WOOooooooW
+WOoooooWWW
+WoooooWWWW
+WWWWWWWWWW
+
+part house_burnt
+YYYY..kYYYY..YYx
+Yxxk...kxxxk.xxX
+xxk.....kxxxxxxX
+xxxk...kxxxxxxxX
+XXXXk.kXXXXXXXXX
+xxxxxxxxxxxxxxxX
+xxxxxxxxxxxxxxXX
+XXXXXXXXXXXXXXXX
+WOOOOOOOOOOOOOOW
+WOkkOOOWWOOOkkOW
+WOkkOOOWWOOOkkOW
+WWWWWWWWWWWWWWWW
+
+part house_ruin
+................
+................
+................
+................
+................
+..k.......k.....
+.kWk.....kWk....
+kWoWk...kWoWk.k.
+WOoOWkkkWOoOWkWk
+WokkWOkWWokOkkOW
+WOkkOoOWWOOkkkOW
+WWWWWWWWWWWWWWWW
+
+part rubble
+........
+..W.....
+.WoW..W.
+WWWWkWWk
+
 pose logs_h 0 0 logs_h 8 0 logs_h 16 0 logs_h 24 0 logs_h 32 0 logs_h 40 0 logs_h 0 44 logs_h 8 44 logs_h 16 44 logs_h 24 44 logs_h 32 44 logs_h 40 44 logs_v 0 4 logs_v 0 12 logs_v 0 20 logs_v 0 28 logs_v 0 36 logs_v 44 4 logs_v 44 12 gate 44 20 logs_v 44 28 logs_v 44 36 tower 0 0 tower 38 0 tower 0 38 tower 38 38 house 10 18 flag 30 9
+pose logs_h 0 0 logs_h 8 0 logs_h_broken 16 0 logs_h 24 0 logs_h 32 0 logs_h 40 0 logs_h 0 44 logs_h 8 44 logs_h 16 44 logs_h 24 44 logs_h_broken 32 44 logs_h 40 44 logs_v 0 4 logs_v 0 12 logs_v 0 20 logs_v_broken 0 28 logs_v 0 36 logs_v 44 4 logs_v 44 12 gate 44 20 logs_v 44 28 logs_v 44 36 tower 0 0 tower_broken 38 0 tower 0 38 tower 38 38 house 10 18 flag 30 9
+pose logs_h 0 0 logs_h_broken 8 0 logs_h_broken 16 0 logs_h 24 0 logs_h_broken 32 0 logs_h 40 0 logs_h_broken 0 44 logs_h 8 44 logs_h 16 44 logs_h_broken 24 44 logs_h_broken 32 44 logs_h 40 44 logs_v 0 4 logs_v_broken 0 12 logs_v 0 20 logs_v_broken 0 28 logs_v 0 36 logs_v 44 4 logs_v 44 12 gate 44 20 logs_v 44 28 logs_v_broken 44 36 tower 0 0 tower_broken 38 0 tower_broken 0 38 tower 38 38 house_burnt 10 18
+pose rubble 0 0 rubble 8 0 rubble 16 0 rubble 24 0 rubble 32 0 rubble 40 0 rubble 0 44 rubble 8 44 rubble 16 44 rubble 24 44 rubble 32 44 rubble 40 44 logs_v_broken 0 12 logs_v_broken 0 20 logs_v_broken 0 28 logs_v_broken 44 4 logs_v_broken 44 28 logs_v_broken 44 36 tower_broken 0 0 tower_broken 38 0 tower_broken 0 38 tower_broken 38 38 house_ruin 10 18

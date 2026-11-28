@@ -189,7 +189,7 @@ fn the_stop_button_drops_the_selected_squads_orders() {
     click_on(&mut world, blue[0], false);
     right_click(&mut world, (40, 40), false);
     assert!(!world.squad(blue[0]).unwrap().orders.is_empty());
-    let button = rts::hud::buttons(&world.control, &world.squads)[0].rect;
+    let button = rts::hud::button(&world, rts::hud::Action::Stop).rect;
     click(&mut world, (button.x as i32 + 4, button.y as i32 + 4), false);
     assert!(world.squad(blue[0]).unwrap().orders.is_empty());
 }

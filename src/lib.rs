@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod combat;
 pub mod control;
+pub mod economy;
 pub mod hud;
 pub mod scenarios;
 pub mod squads;
@@ -19,6 +20,8 @@ pub mod view;
 
 use combat::Combat;
 use control::Control;
+use economy::{Economy, EconomyTuning, FortsTuning};
+use hud::Action;
 use squads::{Kind, Squad, SquadsTuning, Team};
 use terrain::{CoverTuning, Terrain};
 use view::ViewTuning;
@@ -33,6 +36,8 @@ pub struct Tuning {
     pub view: ViewTuning,
     pub squads: SquadsTuning,
     pub cover: CoverTuning,
+    pub economy: EconomyTuning,
+    pub forts: FortsTuning,
 }
 
 impl Default for Tuning {
@@ -62,6 +67,16 @@ pub enum Event {
     ManDown { squad: u32 },
     /// The squad's last man fell.
     SquadLost { squad: u32, team: Team },
+    /// A side stood on a claim alone long enough to take it.
+    ClaimTaken { claim: u32, team: Team },
+    /// A side was paid for its claims and its fort.
+    Paid { team: Team, amount: u32 },
+    /// A squad came out of its side's fort.
+    Recruited { squad: u32, team: Team, kind: Kind },
+    /// A man came out of the fort to a squad standing by it.
+    Reinforced { squad: u32, team: Team },
+    /// The side's fort fell: the match is over.
+    FortDestroyed { team: Team },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,7 +85,15 @@ pub enum Screen {
     Title,
     Play,
     Paused,
+    /// Red's fort fell.
+    Won,
+    /// Blue's fort fell.
+    Lost,
 }
+
+/// Steps the win or the loss shows before a click leaves it, so a click meant
+/// for the battle does not.
+pub const END_HOLD: u32 = 60;
 
 /// The whole state of the game.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -80,11 +103,14 @@ pub struct World {
     /// Steps since frame 0.
     pub tick: u32,
     pub screen: Screen,
+    /// The tick the screen last changed on.
+    pub screen_since: u32,
     pub ids: Ids,
     pub terrain: Terrain,
     /// Both sides' squads, in the order they were raised.
     pub squads: Vec<Squad>,
     pub combat: Combat,
+    pub economy: Economy,
     pub control: Control,
     /// The input of the last step, for `newly_pressed`.
     pub prev_input: Input,
@@ -97,6 +123,30 @@ impl World {
 
     pub fn squads_of(&self, team: Team) -> impl Iterator<Item = &Squad> {
         self.squads.iter().filter(move |squad| squad.team == team)
+    }
+
+    fn show(&mut self, screen: Screen) {
+        self.screen = screen;
+        self.screen_since = self.tick;
+    }
+
+    /// Back to the title, with a new match behind it, the tuning kept.
+    fn back_to_title(&mut self) {
+        let mut tuning = self.tuning.clone();
+        let start = std::mem::replace(&mut tuning.start, "title".into());
+        let seed = u64::from(self.rng.u32());
+        *self = World::new(seed, tuning);
+        self.tuning.start = start;
+    }
+
+    /// What a panel button does.
+    fn act(&mut self, action: Action, events: &mut Vec<Event>) {
+        match action {
+            Action::Stop => control::stop(&self.control, &mut self.squads),
+            Action::Recruit { kind } => {
+                economy::recruit(self, Team::Blue, kind, events);
+            }
+        }
     }
 
     /// A full squad standing about `pos`; its id.
@@ -134,17 +184,20 @@ impl Game for World {
 
     fn new(seed: u64, tuning: Tuning) -> Self {
         let mut ids = Ids::new();
-        let terrain = Terrain::new(Map::load::<World>("world"), &mut ids, &tuning.cover);
+        let terrain = Terrain::new(Map::load::<World>("world"), &mut ids, &tuning.cover, tuning.forts.hp);
         let start = tuning.start.clone();
+        let economy = Economy::new(&tuning.economy);
         let mut world = World {
             rng: Rng::new(seed),
             tuning,
             tick: 0,
             screen: Screen::Title,
+            screen_since: 0,
             ids,
             terrain,
             squads: Vec::new(),
             combat: Combat::default(),
+            economy,
             control: Control::new(Vec2::ZERO),
             prev_input: Input::NONE,
         };
@@ -165,44 +218,60 @@ impl Game for World {
             Screen::Title => {
                 self.control.pointer = input.pointer;
                 if pressed.start || pressed.mouse_left {
-                    self.screen = Screen::Play;
+                    self.show(Screen::Play);
                     events.push(Event::Started);
                 }
             }
             Screen::Paused => {
                 self.control.pointer = input.pointer;
                 if pressed.start {
-                    self.screen = Screen::Play;
+                    self.show(Screen::Play);
                     events.push(Event::Resumed);
+                }
+            }
+            Screen::Won | Screen::Lost => {
+                self.control.pointer = input.pointer;
+                if self.tick >= self.screen_since + END_HOLD && (pressed.start || pressed.mouse_left) {
+                    self.back_to_title();
                 }
             }
             Screen::Play if pressed.start => {
                 self.control.pointer = input.pointer;
-                self.screen = Screen::Paused;
+                self.show(Screen::Paused);
                 events.push(Event::Paused);
             }
             Screen::Play => {
-                control::step(
+                let buttons = hud::buttons(self);
+                let action = control::step(
                     &mut self.control,
                     &mut self.squads,
                     &self.terrain,
+                    &buttons,
                     input,
                     &self.prev_input,
                     self.tick,
                     &self.tuning.view,
                     events,
                 );
+                if let Some(action) = action {
+                    self.act(action, events);
+                }
                 squads::step(&mut self.squads, &self.terrain, &self.tuning.squads);
                 combat::step(
                     &mut self.squads,
-                    &self.terrain,
+                    &mut self.terrain,
                     &self.tuning,
                     &mut self.rng,
                     self.tick,
                     &mut self.combat,
                     events,
                 );
+                economy::step(&mut self.economy, &mut self.squads, &mut self.terrain, &self.tuning, self.tick, events);
                 control::prune(&mut self.control, &self.squads);
+                if let Some(fort) = self.terrain.forts.iter().find(|fort| fort.hp <= 0.0) {
+                    let screen = if fort.team == Team::Red { Screen::Won } else { Screen::Lost };
+                    self.show(screen);
+                }
             }
         }
         self.prev_input = *input;
@@ -211,7 +280,8 @@ impl Game for World {
     fn draw(&self, d: &mut DrawList) {
         d.clear(Color::hex(0x1a1c2c));
         d.camera(self.control.camera);
-        self.terrain.draw(d, self.control.camera, self.tick);
+        self.terrain.draw(d, self.control.camera, self.tick, self.tuning.forts.hp);
+        economy::draw_claims(d, &self.terrain, &self.tuning.economy, self.tick);
         combat::draw_fallen(d, &self.combat);
         squads::draw(d, &self.squads, &self.control.selected, &self.tuning.squads);
         combat::draw_tracers(d, &self.combat);
@@ -254,6 +324,34 @@ impl Game for World {
                 }
             }
         }
+        for claim in &self.terrain.claims {
+            if claim.progress > self.tuning.economy.take_steps {
+                return Err(format!(
+                    "claim {} has {} steps toward taking, more than the {} that take it",
+                    claim.id, claim.progress, self.tuning.economy.take_steps
+                ));
+            }
+            if claim.progress > 0 && (claim.taker.is_none() || claim.taker == claim.owner) {
+                return Err(format!(
+                    "claim {} is {} steps taken by {:?} while held by {:?}",
+                    claim.id, claim.progress, claim.taker, claim.owner
+                ));
+            }
+        }
+        for fort in &self.terrain.forts {
+            if !(0.0..=self.tuning.forts.hp).contains(&fort.hp) {
+                return Err(format!("{:?}'s fort has {} hit points, out of [0, {}]", fort.team, fort.hp, self.tuning.forts.hp));
+            }
+        }
+        let fallen = self.terrain.forts.iter().find(|fort| fort.hp <= 0.0).map(|fort| fort.team);
+        let over = match self.screen {
+            Screen::Won => Some(Team::Red),
+            Screen::Lost => Some(Team::Blue),
+            _ => None,
+        };
+        if fallen != over {
+            return Err(format!("the fort fallen is {fallen:?} but the screen is {:?}", self.screen));
+        }
         for id in &self.control.selected {
             if !self.squads_of(Team::Blue).any(|squad| squad.id == *id) {
                 return Err(format!("squad {id} is selected but is no blue squad"));
@@ -266,7 +364,18 @@ impl Game for World {
         match event {
             Event::Shot { kind: Kind::Pistolero, .. } => Some("pistol"),
             Event::Shot { kind: Kind::Rifleman, .. } => Some("rifle"),
+            Event::ClaimTaken { .. } => Some("claim"),
+            // Red's recruits are out of the player's sight.
+            Event::Recruited { team: Team::Blue, .. } => Some("recruit"),
+            Event::FortDestroyed { team: Team::Red } => Some("win"),
+            Event::FortDestroyed { team: Team::Blue } => Some("loss"),
             _ => None,
         }
+    }
+
+    fn goals(&self, goals: &mut Goals) {
+        goals.reach("claim_taken", self.terrain.claims.iter().any(|claim| claim.owner == Some(Team::Blue)));
+        goals.reach("recruited", self.squads_of(Team::Blue).count() > 3);
+        goals.reach("won", self.screen == Screen::Won);
     }
 }

@@ -2,14 +2,14 @@
 //! dragged, and the orders the mouse gives. Only blue's squads are selected.
 //!
 //! Left click or drag a box to select, Shift to add. Right-click to move, or on
-//! an enemy to attack, Shift to queue. Ctrl and a digit keep the selection as a
+//! an enemy squad or the enemy's fort to attack, Shift to queue. Ctrl and a digit keep the selection as a
 //! group, the digit alone selects it again, Shift and the digit add it. The
 //! minimap moves the view with the left button and orders a move with the right.
 
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::hud::{self, Action};
+use crate::hud::{Action, Button};
 use crate::squads::{Order, Squad, Team};
 use crate::terrain::Terrain;
 use crate::view::{self, ViewTuning};
@@ -71,6 +71,11 @@ pub fn squad_at(squads: &[Squad], p: Vec2, team: Team) -> Option<u32> {
     squads.iter().rev().find(|squad| squad.team == team && squad.hit_by(p)).map(|squad| squad.id)
 }
 
+/// The team whose standing fort is under `p`, if it is `team`'s.
+pub fn fort_at(terrain: &Terrain, p: Vec2, team: Team) -> Option<Team> {
+    terrain.forts.iter().find(|fort| fort.team == team && fort.hp > 0.0 && fort.rect().contains(p)).map(|fort| fort.team)
+}
+
 /// The spots `n` squads ordered to `p` together go to: `p`, then the places
 /// round it, nearest first.
 pub fn spread(p: Vec2, n: usize, terrain: &Terrain) -> Vec<Vec2> {
@@ -85,17 +90,21 @@ pub fn spread(p: Vec2, n: usize, terrain: &Terrain) -> Vec<Vec2> {
         .collect()
 }
 
+/// The input of a step made into selection, orders and the camera. A panel
+/// button pressed is returned, for the world to do: `buttons` are the panel's.
 #[allow(clippy::too_many_arguments)]
 pub fn step(
     control: &mut Control,
     squads: &mut [Squad],
     terrain: &Terrain,
+    buttons: &[Button],
     input: &Input,
     prev: &Input,
     tick: u32,
     tuning: &ViewTuning,
     events: &mut Vec<Event>,
-) {
+) -> Option<Action> {
+    let mut action = None;
     let pressed = input.newly_pressed(prev);
     control.pointer = input.pointer;
     control.camera = view::step_camera(control.camera, input, tuning);
@@ -114,8 +123,8 @@ pub fn step(
         } else if let Some(at) = view::minimap_to_world(p) {
             control.minimap_held = true;
             control.camera = view::centered_on(at);
-        } else if let Some(button) = hud::buttons(control, squads).into_iter().find(|b| b.enabled && b.contains(p)) {
-            press(button.action, control, squads);
+        } else if let Some(button) = buttons.iter().find(|b| b.enabled && b.contains(p)) {
+            action = Some(button.action);
         }
     } else if input.mouse_left
         && control.minimap_held
@@ -161,6 +170,7 @@ pub fn step(
         }
     }
     prune(control, squads);
+    action
 }
 
 /// The squads selected by a click at `start` or a box from `start` to `end`.
@@ -194,8 +204,8 @@ fn select(control: &mut Control, squads: &[Squad], start: Vec2, end: Vec2, add: 
     }
 }
 
-/// The selected squads ordered to `at`: an attack on the enemy squad there, or a
-/// move, spread round it.
+/// The selected squads ordered to `at`: an attack on the enemy squad there, or
+/// on the enemy's fort, or a move, spread round it.
 fn order(
     control: &mut Control,
     squads: &mut [Squad],
@@ -211,31 +221,34 @@ fn order(
         return;
     }
     let enemy = squad_at(squads, at, Team::Red);
-    match enemy {
-        Some(target) => {
+    let fort = fort_at(terrain, at, Team::Red);
+    let attack = enemy.is_some() || fort.is_some();
+    match (enemy, fort) {
+        (Some(target), _) => {
             for &i in &chosen {
                 squads[i].order(Order::Attack { squad: target }, queue);
             }
         }
-        None => {
+        (None, Some(team)) => {
+            for &i in &chosen {
+                squads[i].order(Order::Siege { fort: team }, queue);
+            }
+        }
+        (None, None) => {
             let spots = spread(at, chosen.len(), terrain);
             for (&i, to) in chosen.iter().zip(spots) {
                 squads[i].order(Order::Move { to }, queue);
             }
         }
     }
-    control.marker = Some(Marker { pos: at, attack: enemy.is_some(), until: tick + MARKER_FOR });
-    events.push(Event::Ordered { squads: chosen.len() as u32, attack: enemy.is_some() });
+    control.marker = Some(Marker { pos: at, attack, until: tick + MARKER_FOR });
+    events.push(Event::Ordered { squads: chosen.len() as u32, attack });
 }
 
-/// What a panel button does.
-pub fn press(action: Action, control: &mut Control, squads: &mut [Squad]) {
-    match action {
-        Action::Stop => {
-            for squad in squads.iter_mut().filter(|squad| control.selected.contains(&squad.id)) {
-                squad.stop();
-            }
-        }
+/// The Stop button: the selected squads drop their orders.
+pub fn stop(control: &Control, squads: &mut [Squad]) {
+    for squad in squads.iter_mut().filter(|squad| control.selected.contains(&squad.id)) {
+        squad.stop();
     }
 }
 

@@ -110,13 +110,61 @@ pub struct Claim {
     /// The middle of its 2×2 cells.
     pub pos: Vec2,
     pub owner: Option<Team>,
+    /// The side taking it, and the steps it has held it alone toward taking it.
+    pub taker: Option<Team>,
+    pub progress: u32,
 }
+
+/// The side of a fort, in pixels: its 6×6 cells.
+pub const FORT_SIZE: f32 = 48.0;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Fort {
     pub team: Team,
     /// The middle of its 6×6 cells.
     pub pos: Vec2,
+    /// At 0 it has fallen, and the match is over.
+    pub hp: f32,
+}
+
+impl Fort {
+    /// Its walls.
+    pub fn rect(&self) -> Rect {
+        Rect::centered(self.pos, FORT_SIZE, FORT_SIZE)
+    }
+
+    /// The point of its walls nearest `p`.
+    pub fn nearest(&self, p: Vec2) -> Vec2 {
+        let r = self.rect();
+        vec2(p.x.clamp(r.x, r.right()), p.y.clamp(r.y, r.bottom()))
+    }
+
+    /// How far `p` is from its walls.
+    pub fn distance_to(&self, p: Vec2) -> f32 {
+        self.nearest(p).distance(p)
+    }
+
+    /// Where a squad from `p` goes to besiege it: a little out from the wall
+    /// nearest `p`.
+    pub fn approach(&self, p: Vec2) -> Vec2 {
+        let wall = self.nearest(p);
+        let out = (wall - self.pos).normalized();
+        wall + out * 12.0
+    }
+
+    /// The way out of its gate: right for blue's, left for red's, whose fort is
+    /// blue's turned about the map's middle.
+    pub fn out(&self) -> Vec2 {
+        match self.team {
+            Team::Blue => vec2(1.0, 0.0),
+            Team::Red => vec2(-1.0, 0.0),
+        }
+    }
+
+    /// The open ground just outside its gate.
+    pub fn gate(&self) -> Vec2 {
+        self.pos + self.out() * (FORT_SIZE / 2.0 + 14.0)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -129,7 +177,7 @@ pub struct Terrain {
 
 impl Terrain {
     /// The map's spawns made into cover, claims and forts, ids from `ids`.
-    pub fn new(map: Map, ids: &mut Ids, tuning: &CoverTuning) -> Terrain {
+    pub fn new(map: Map, ids: &mut Ids, tuning: &CoverTuning, fort_hp: f32) -> Terrain {
         let mut cover = Vec::new();
         let mut claims = Vec::new();
         let mut forts = Vec::new();
@@ -151,11 +199,11 @@ impl Terrain {
                         _ => ClaimKind::Depot,
                     };
                     let pos = corner + vec2(CELL, CELL);
-                    claims.push(Claim { id: ids.next_id(), kind, pos, owner: None });
+                    claims.push(Claim { id: ids.next_id(), kind, pos, owner: None, taker: None, progress: 0 });
                 }
                 "fort_blue" | "fort_red" => {
                     let team = if spawn.name == "fort_blue" { Team::Blue } else { Team::Red };
-                    forts.push(Fort { team, pos: corner + vec2(3.0 * CELL, 3.0 * CELL) });
+                    forts.push(Fort { team, pos: corner + vec2(3.0 * CELL, 3.0 * CELL), hp: fort_hp });
                 }
                 other => panic!("world.map: spawn `{other}` at {} is no kind the game knows", spawn.cell),
             }
@@ -303,69 +351,67 @@ impl Terrain {
         best
     }
 
-    /// The ground, the rocks and rails, then the claims, cover and forts.
-    pub fn draw(&self, d: &mut DrawList, camera: Vec2, tick: u32) {
+    /// The ground, the rocks and rails, then the cover and the forts, each fort
+    /// drawn by what is left of its `fort_hp`. The claims are `economy`'s.
+    pub fn draw(&self, d: &mut DrawList, camera: Vec2, tick: u32, fort_hp: f32) {
         let view = Rect::new(camera.x.floor(), camera.y.floor(), SCREEN_W + 1.0, VIEW_H + 1.0);
         d.noise(view, &SAND, 20, 11).octaves(2);
         d.tiles(&self.map);
-        for claim in &self.claims {
-            draw_claim(d, claim, tick);
-        }
         for cover in &self.cover {
             d.sprite(cover.kind.sprite(), cover.pos).frame(u32::from(cover.broken())).tag("cover", cover.id);
         }
         for fort in &self.forts {
-            let (sprite, flip) = match fort.team {
-                Team::Blue => ("fort_blue", false),
-                Team::Red => ("fort_red", true),
-            };
-            d.rect(Rect::centered(fort.pos + vec2(2.0, 3.0), 48.0, 48.0), Color::rgba(40, 24, 16, 90));
-            d.sprite(sprite, fort.pos).flip_x(flip).tag("fort", fort.team.index() as u32);
+            draw_fort(d, fort, tick, fort_hp);
         }
     }
 }
 
-/// The unit circle in 16 steps, for the ring round a claim.
-const RING: [(f32, f32); 16] = [
-    (1.0, 0.0),
-    (0.924, 0.383),
-    (0.707, 0.707),
-    (0.383, 0.924),
-    (0.0, 1.0),
-    (-0.383, 0.924),
-    (-0.707, 0.707),
-    (-0.924, 0.383),
-    (-1.0, 0.0),
-    (-0.924, -0.383),
-    (-0.707, -0.707),
-    (-0.383, -0.924),
-    (0.0, -1.0),
-    (0.383, -0.924),
-    (0.707, -0.707),
-    (0.924, -0.383),
-];
-
-/// The radius of the ring drawn round a claim.
-pub const CLAIM_RING: f32 = 22.0;
-
-fn draw_claim(d: &mut DrawList, claim: &Claim, tick: u32) {
-    let color = match claim.owner {
-        None => Color::rgba(244, 240, 228, 150),
-        Some(team) => team.color(),
-    };
-    // The ring turns slowly, so it reads as a place and not a rock.
-    let turn = (tick / 20) as usize % 2;
-    for (i, (x, y)) in RING.iter().enumerate() {
-        if i % 2 == turn {
-            let p = claim.pos + vec2(x * CLAIM_RING, y * CLAIM_RING * 0.75);
-            d.rect(Rect::new(p.x.floor(), p.y.floor(), 2.0, 1.0), color);
-        }
+/// The frame of a fort with `hp` of `full` left: 0 whole, 1 and 2 broken, 3
+/// fallen.
+pub fn fort_frame(hp: f32, full: f32) -> u32 {
+    if hp <= 0.0 {
+        3
+    } else if hp > full * 2.0 / 3.0 {
+        0
+    } else if hp > full / 3.0 {
+        1
+    } else {
+        2
     }
-    d.sprite(claim.kind.sprite(), claim.pos).tag("claim", claim.id);
-    let frame = match claim.owner {
-        None => 0,
-        Some(Team::Blue) => 1,
-        Some(Team::Red) => 2,
+}
+
+/// Where a fort burns, from its middle, in its own frame (blue's way round).
+const FIRES: [(f32, f32); 5] = [(-19.0, -20.0), (6.0, -6.0), (19.0, 18.0), (-8.0, 4.0), (-19.0, 17.0)];
+
+fn draw_fort(d: &mut DrawList, fort: &Fort, tick: u32, full: f32) {
+    let (sprite, flip) = match fort.team {
+        Team::Blue => ("fort_blue", false),
+        Team::Red => ("fort_red", true),
     };
-    d.sprite("flag", claim.pos + vec2(9.0, 2.0)).frame(frame).tag("claim", claim.id);
+    let frame = fort_frame(fort.hp, full);
+    let id = fort.team.index() as u32;
+    d.rect(Rect::centered(fort.pos + vec2(2.0, 3.0), FORT_SIZE, FORT_SIZE), Color::rgba(40, 24, 16, 90));
+    d.sprite(sprite, fort.pos).frame(frame).flip_x(flip).tag("fort", id);
+    // Fires, more as it breaks, flickering, and their smoke rising.
+    let fires = [0, 2, 4, 3][frame as usize];
+    for (i, (x, y)) in FIRES.iter().take(fires).enumerate() {
+        let x = if flip { -x } else { *x };
+        let at = fort.pos + vec2(x, *y);
+        let flicker = ((tick / 5) as usize + i) % 3;
+        let tall = [4.0, 5.0, 3.0][flicker];
+        d.rect(Rect::new(at.x.floor() - 1.0, at.y.floor() - tall, 3.0, tall), Color::hex(0xd03828)).tag("fire", id);
+        d.rect(Rect::new(at.x.floor(), at.y.floor() - tall + 1.0, 1.0, tall - 1.0), Color::hex(0xffa040)).tag("fire", id);
+        let rise = ((tick + i as u32 * 23) % 90) as f32;
+        let smoke = at + vec2(rise * 0.12, -4.0 - rise * 0.3);
+        let alpha = (160.0 * (1.0 - rise / 90.0)) as u8;
+        d.circle(smoke, 2.0 + rise / 30.0, Color::rgba(60, 56, 64, alpha)).tag("smoke", id);
+    }
+    // Its hit points, once it is hurt.
+    if fort.hp > 0.0 && fort.hp < full {
+        let x = (fort.pos.x - 20.0).floor();
+        let y = (fort.pos.y - FORT_SIZE / 2.0 - 5.0).floor();
+        let w = (40.0 * fort.hp / full).ceil().max(1.0);
+        d.rect(Rect::new(x - 1.0, y - 1.0, 42.0, 4.0), Color::hex(0x1a1c2c)).tag("fort_bar", id);
+        d.rect(Rect::new(x, y, w, 2.0), fort.team.color()).tag("fort_bar", id);
+    }
 }

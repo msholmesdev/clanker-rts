@@ -73,3 +73,29 @@ fn pistoleros_outrun_riflemen() {
     let rifleman = world.squads[1].pos.distance(start[1]);
     assert!(pistolero > rifleman * 1.5, "pistoleros {pistolero} against riflemen {rifleman}");
 }
+
+#[test]
+fn men_keep_their_walk_while_the_squad_walks() {
+    // Riflemen walk under the 0.4 pixels a step that counts as arrived, so a
+    // man who caught up with his place once stood a step and began his walk
+    // again, flickering between the stand and the first stride.
+    let mut world = common::world("crowd");
+    for squad in &mut world.squads {
+        let to = squad.pos + vec2(0.0, -150.0);
+        squad.order(Order::Move { to }, false);
+    }
+    common::steps(&mut world, Input::NONE, 60);
+    for n in 0..120 {
+        common::step(&mut world, Input::NONE);
+        for squad in world.squads.iter().filter(|squad| squad.moving) {
+            for (i, man) in squad.men.iter().enumerate() {
+                let frame = rts::squads::frame(man);
+                assert!(
+                    (1..=3).contains(&frame),
+                    "step {n}: man {i} of a walking {:?} squad has frame {frame}",
+                    squad.kind
+                );
+            }
+        }
+    }
+}

@@ -1,11 +1,16 @@
-//! The panel at the bottom, the minimap, the title and pause screens, and the
-//! pointer. Drawn last, with the camera at 0,0, every command tagged `hud`.
+//! The panel at the bottom, the minimap, the money and the recruit buttons, the
+//! title, pause, win and loss screens, and the pointer. Drawn last, with the
+//! camera at 0,0, every command tagged `hud`.
+//!
+//! The recruit buttons are always on the panel: blue has one fort, so there is
+//! nothing to select first.
 
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::control::{self, Control};
-use crate::squads::{Squad, Team};
+use crate::control;
+use crate::economy;
+use crate::squads::{Kind, Order, Squad, Target, Team};
 use crate::view::{self, MINIMAP, MINIMAP_SCALE, SCREEN_H, SCREEN_W, VIEW_H};
 use crate::{Screen, World};
 
@@ -16,18 +21,22 @@ const TEXT: Color = Color::hex(0xf4f0e4);
 const DIM: Color = Color::hex(0xb07a48);
 const GOLD: Color = Color::hex(0xf2c23e);
 
-/// What a panel button does. M2 adds recruiting, M3 the throw.
+/// What a panel button does. M3 adds the throw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {
     /// The selected squads drop their orders.
     Stop,
+    /// A squad of the kind comes out of blue's fort, for its cost.
+    Recruit { kind: Kind },
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Button {
     pub rect: Rect,
-    pub label: &'static str,
+    pub label: String,
+    /// A sprite over the label, for a button two lines tall.
+    pub icon: Option<&'static str>,
     pub action: Action,
     pub enabled: bool,
 }
@@ -38,14 +47,43 @@ impl Button {
     }
 }
 
-/// The buttons on the panel now.
-pub fn buttons(control: &Control, _squads: &[Squad]) -> Vec<Button> {
-    vec![Button {
+/// Where the money is written on the panel.
+const MONEY_X: f32 = 268.0;
+
+/// The buttons on the panel now: a recruit button a kind, each with its cost
+/// and greyed when blue is short of it, and Stop.
+pub fn buttons(world: &World) -> Vec<Button> {
+    let money = world.economy.money(Team::Blue);
+    let mut list: Vec<Button> = Kind::ALL
+        .iter()
+        .enumerate()
+        .map(|(i, &kind)| {
+            let cost = world.tuning.squads.of(kind).cost;
+            Button {
+                rect: Rect::new(338.0 + i as f32 * 42.0, VIEW_H + 4.0, 38.0, 32.0),
+                label: format!("${cost}"),
+                icon: Some(kind.sprite(Team::Blue)),
+                action: Action::Recruit { kind },
+                enabled: money >= cost,
+            }
+        })
+        .collect();
+    list.push(Button {
         rect: Rect::new(SCREEN_W - 52.0, VIEW_H + 4.0, 48.0, 14.0),
-        label: "STOP",
+        label: "STOP".into(),
+        icon: None,
         action: Action::Stop,
-        enabled: !control.selected.is_empty(),
-    }]
+        enabled: !world.control.selected.is_empty(),
+    });
+    list
+}
+
+/// The button for `action` now.
+pub fn button(world: &World, action: Action) -> Button {
+    match buttons(world).into_iter().find(|button| button.action == action) {
+        Some(button) => button,
+        None => panic!("no button does {action:?}"),
+    }
 }
 
 /// Everything over the world: the panel and, on its screens, the title or the
@@ -65,7 +103,31 @@ pub fn draw(d: &mut DrawList, world: &World) {
             }
             draw_pointer(d, world);
         }
+        Screen::Won | Screen::Lost => {
+            draw_panel(d, world);
+            draw_end(d, world.screen == Screen::Won);
+            draw_pointer(d, world);
+        }
     }
+}
+
+/// The win or the loss, over the world as it was when the fort fell.
+fn draw_end(d: &mut DrawList, won: bool) {
+    d.rect(Rect::new(0.0, 0.0, SCREEN_W, VIEW_H), Color::rgba(26, 28, 44, 150)).tag("hud", 0);
+    let band = if won {
+        [Color::hex(0x4a2c1c), Color::hex(0xa26a16), Color::hex(0x4a2c1c)]
+    } else {
+        [Color::hex(0x2e1c14), Color::hex(0x5c1822), Color::hex(0x2e1c14)]
+    };
+    d.gradient(Rect::new(0.0, 70.0, SCREEN_W, 56.0), &band).tag("hud", 0);
+    let (title, line) = if won {
+        ("THE RED FORT BURNS", "The territory is yours.")
+    } else {
+        ("YOUR FORT HAS FALLEN", "Red holds the territory.")
+    };
+    centered(d, 82.0, title, if won { Color::hex(0xfff0a0) } else { Color::hex(0xec6a5e) });
+    centered(d, 102.0, line, TEXT);
+    centered(d, 150.0, "Click or press Enter for the title", DIM);
 }
 
 fn centered(d: &mut DrawList, y: f32, text: &str, color: Color) {
@@ -102,14 +164,33 @@ fn draw_panel(d: &mut DrawList, world: &World) {
     d.rect(Rect::new(0.0, VIEW_H, SCREEN_W, 1.0), PANEL_EDGE).tag("hud", 0);
     draw_minimap(d, world);
     draw_selection(d, world);
-    for button in buttons(&world.control, &world.squads) {
+    draw_money(d, world);
+    for button in buttons(world) {
         let r = button.rect;
         let (face, label) = if button.enabled { (Color::hex(0x7a4c2c), TEXT) } else { (Color::hex(0x4a2c1c), DIM) };
         d.rect(r, face).tag("hud", 0);
         d.rect_outline(r, INK).tag("hud", 0);
         let x = (r.x + (r.w - button.label.len() as f32 * 8.0) / 2.0).floor();
-        d.text(vec2(x, r.y + 3.0), button.label, label).tag("hud", 0);
+        match button.icon {
+            Some(icon) => {
+                d.sprite(icon, vec2((r.x + r.w / 2.0).floor(), r.y + 15.0)).tag("hud", 0);
+                d.text(vec2(x, r.y + 21.0), button.label.as_str(), label).tag("hud", 0);
+            }
+            None => {
+                d.text(vec2(x, r.y + 3.0), button.label.as_str(), label).tag("hud", 0);
+            }
+        }
     }
+}
+
+/// Blue's money, and what its claims and fort bring in a minute.
+fn draw_money(d: &mut DrawList, world: &World) {
+    let et = &world.tuning.economy;
+    let money = world.economy.money(Team::Blue);
+    d.text(vec2(MONEY_X, VIEW_H + 6.0), format!("${money}"), GOLD).tag("hud", 0);
+    let per_minute = economy::income(&world.terrain, et, Team::Blue) * 3600 / et.pay_every.max(1);
+    d.text(vec2(MONEY_X, VIEW_H + 18.0), format!("+{per_minute}"), DIM).tag("hud", 0);
+    d.text(vec2(MONEY_X, VIEW_H + 28.0), "a min", DIM).tag("hud", 0);
 }
 
 fn draw_minimap(d: &mut DrawList, world: &World) {
@@ -142,8 +223,8 @@ fn draw_selection(d: &mut DrawList, world: &World) {
         world.control.selected.iter().filter_map(|id| world.squads.iter().find(|squad| squad.id == *id)).collect();
     match selected.as_slice() {
         [] => {
-            d.text(vec2(x, y), "Drag a box round your squads.", DIM).tag("hud", 0);
-            d.text(vec2(x, y + 12.0), "Right-click to send them.", DIM).tag("hud", 0);
+            d.text(vec2(x, y), "Drag round your squads,", DIM).tag("hud", 0);
+            d.text(vec2(x, y + 12.0), "right-click to send.", DIM).tag("hud", 0);
         }
         [squad] => {
             let kt = world.tuning.squads.of(squad.kind);
@@ -151,9 +232,13 @@ fn draw_selection(d: &mut DrawList, world: &World) {
             let men = format!("{}/{} men", squad.men.len(), kt.men);
             d.text(vec2(x, y + 11.0), men, DIM).tag("hud", 0);
             let what = match (squad.orders.first(), squad.target) {
+                (_, Some(Target::Fort { .. })) => "firing at fort",
                 (_, Some(_)) => "firing",
-                (Some(crate::squads::Order::Attack { .. }), None) => "closing in",
-                (Some(crate::squads::Order::Move { .. }), None) => "riding",
+                (Some(Order::Attack { .. }), None) => "closing in",
+                (Some(Order::Siege { .. }), None) => "to the fort",
+                (Some(Order::Move { .. }), None) => "riding",
+                (None, None) if squad.mend > 0 => "mustering men",
+                (None, None) if taking(world, squad) => "taking claim",
                 (None, None) => "holding",
             };
             d.text(vec2(x, y + 22.0), what, DIM).tag("hud", 0);
@@ -166,9 +251,9 @@ fn draw_selection(d: &mut DrawList, world: &World) {
             }
         }
         many => {
-            for (i, squad) in many.iter().take(18).enumerate() {
-                let bx = x + (i % 9) as f32 * 30.0;
-                let by = y + (i / 9) as f32 * 18.0;
+            for (i, squad) in many.iter().take(12).enumerate() {
+                let bx = x + (i % 6) as f32 * 30.0;
+                let by = y + (i / 6) as f32 * 18.0;
                 d.rect(Rect::new(bx, by, 28.0, 16.0), Color::hex(0x4a2c1c)).tag("hud", 0);
                 d.sprite(squad.kind.sprite(squad.team), vec2(bx + 7.0, by + 14.0)).tag("hud", 0);
                 d.text(vec2(bx + 14.0, by + 4.0), squad.men.len().to_string(), TEXT).tag("hud", 0);
@@ -177,16 +262,23 @@ fn draw_selection(d: &mut DrawList, world: &World) {
     }
 }
 
+/// Whether `squad` stands on a claim its side is taking.
+fn taking(world: &World, squad: &Squad) -> bool {
+    let radius = world.tuning.economy.claim_radius;
+    world.terrain.claims.iter().any(|claim| {
+        claim.taker == Some(squad.team) && claim.progress > 0 && economy::inside(claim, squad.pos, radius)
+    })
+}
+
 fn draw_pointer(d: &mut DrawList, world: &World) {
     let Some((x, y)) = world.control.pointer else { return };
     let p = vec2(x as f32, y as f32);
     let over_enemy = world.screen == Screen::Play
         && !world.control.selected.is_empty()
-        && world
-            .control
-            .pointer_world()
-            .and_then(|at| control::squad_at(&world.squads, at, Team::Red))
-            .is_some();
+        && world.control.pointer_world().is_some_and(|at| {
+            control::squad_at(&world.squads, at, Team::Red).is_some()
+                || control::fort_at(&world.terrain, at, Team::Red).is_some()
+        });
     let sprite = if over_enemy { "cursor_attack" } else { "cursor" };
     d.sprite(sprite, p).tag("hud", 9);
 }

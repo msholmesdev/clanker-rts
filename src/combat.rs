@@ -5,8 +5,8 @@
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::squads::{Kind, Order, Squad, Team};
-use crate::terrain::Terrain;
+use crate::squads::{Kind, Order, Squad, Target, Team};
+use crate::terrain::{Fort, Terrain};
 use crate::{Event, Tuning};
 
 /// Steps a fallen man stays on the ground.
@@ -39,36 +39,52 @@ pub struct Combat {
 
 /// One shot, worked out before any damage is dealt, so the order of the list
 /// does not decide who fires first.
-struct Shot {
-    target: u32,
-    man: usize,
-    damage: f32,
+enum Shot {
+    Man { squad: u32, man: usize, damage: f32 },
+    Fort { team: Team, damage: f32 },
 }
 
-/// The squad `squad` fires at: its attack order's squad when that is in range,
-/// or else the nearest enemy squad in range. None while it walks.
-pub fn choose_target(squad: &Squad, squads: &[Squad], range: f32) -> Option<u32> {
+/// What `squad` fires at: its order's squad or fort when that is in range, or
+/// else the nearest enemy squad in range, or else the enemy's fort in range.
+/// None while it walks.
+pub fn choose_target(squad: &Squad, squads: &[Squad], forts: &[Fort], range: f32) -> Option<Target> {
     if squad.moving || squad.men.is_empty() {
         return None;
     }
-    if let Some(Order::Attack { squad: id }) = squad.orders.first()
-        && let Some(target) = squads.iter().find(|other| other.id == *id)
-        && target.distance_to(squad.pos) <= range
-    {
-        return Some(*id);
+    let standing = |team: Team| forts.iter().find(|fort| fort.team == team && fort.hp > 0.0);
+    match squad.orders.first() {
+        Some(Order::Attack { squad: id }) => {
+            if let Some(target) = squads.iter().find(|other| other.id == *id)
+                && target.distance_to(squad.pos) <= range
+            {
+                return Some(Target::Squad { id: *id });
+            }
+        }
+        Some(Order::Siege { fort: team }) => {
+            if let Some(fort) = standing(*team)
+                && fort.distance_to(squad.pos) <= range
+            {
+                return Some(Target::Fort { team: *team });
+            }
+        }
+        _ => {}
     }
-    squads
+    let nearest = squads
         .iter()
         .filter(|other| other.team != squad.team)
         .map(|other| (other.distance_to(squad.pos), other.id))
         .filter(|(d, _)| *d <= range)
         .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
-        .map(|(_, id)| id)
+        .map(|(_, id)| Target::Squad { id });
+    nearest.or_else(|| {
+        let enemy = squad.team.other();
+        standing(enemy).filter(|fort| fort.distance_to(squad.pos) <= range).map(|_| Target::Fort { team: enemy })
+    })
 }
 
 pub fn step(
     squads: &mut Vec<Squad>,
-    terrain: &Terrain,
+    terrain: &mut Terrain,
     tuning: &Tuning,
     rng: &mut Rng,
     tick: u32,
@@ -83,23 +99,38 @@ pub fn step(
             man.aim = man.aim.saturating_sub(1);
         }
     }
-    let targets: Vec<Option<u32>> = squads
+    let targets: Vec<Option<Target>> = squads
         .iter()
-        .map(|squad| choose_target(squad, squads, tuning.squads.of(squad.kind).range))
+        .map(|squad| choose_target(squad, squads, &terrain.forts, tuning.squads.of(squad.kind).range))
         .collect();
     let mut shots = Vec::new();
     for (si, target) in targets.iter().enumerate() {
         squads[si].target = *target;
         let Some(target) = *target else { continue };
-        let Some(ti) = squads.iter().position(|squad| squad.id == target) else { continue };
         let kt = tuning.squads.of(squads[si].kind).clone();
         for mi in 0..squads[si].men.len() {
             if squads[si].men[mi].reload > 0 {
                 continue;
             }
             let from = squads[si].men[mi].pos;
-            let j = rng.index(squads[ti].men.len());
-            let to = squads[ti].men[j].pos;
+            // The spot aimed at, and the shot if it hits, before the roll.
+            let (to, on_hit) = match target {
+                Target::Squad { id } => {
+                    let Some(ti) = squads.iter().position(|squad| squad.id == id) else { break };
+                    let j = rng.index(squads[ti].men.len());
+                    let to = squads[ti].men[j].pos;
+                    let cut = terrain.cover(to, from, &tuning.cover);
+                    (to, Shot::Man { squad: id, man: j, damage: kt.damage * (1.0 - cut) })
+                }
+                Target::Fort { team } => {
+                    let Some(fort) = terrain.forts.iter().find(|fort| fort.team == team) else { break };
+                    // A spot of the wall that faces him.
+                    let wall = fort.nearest(from);
+                    let to = wall + vec2(rng.range_f32(-6.0, 6.0), rng.range_f32(-6.0, 6.0));
+                    let to = fort.nearest(to);
+                    (to, Shot::Fort { team, damage: kt.damage * tuning.forts.small_arms })
+                }
+            };
             let distance = from.distance(to);
             if distance > kt.range {
                 squads[si].men[mi].reload = 6;
@@ -113,8 +144,7 @@ pub fn step(
                 to + vec2(rng.range_f32(-6.0, 6.0), rng.range_f32(-4.0, 4.0))
             };
             if hit {
-                let cut = terrain.cover(to, from, &tuning.cover);
-                shots.push(Shot { target, man: j, damage: kt.damage * (1.0 - cut) });
+                shots.push(on_hit);
             }
             let man = &mut squads[si].men[mi];
             man.reload = kt.reload + rng.range_i32(0, (kt.reload / 4 + 1) as i32) as u32;
@@ -129,8 +159,22 @@ pub fn step(
         }
     }
     for shot in shots {
-        if let Some(squad) = squads.iter_mut().find(|squad| squad.id == shot.target) {
-            squad.men[shot.man].hp -= shot.damage;
+        match shot {
+            Shot::Man { squad, man, damage } => {
+                if let Some(squad) = squads.iter_mut().find(|other| other.id == squad) {
+                    squad.men[man].hp -= damage;
+                }
+            }
+            Shot::Fort { team, damage } => {
+                if let Some(fort) = terrain.forts.iter_mut().find(|fort| fort.team == team)
+                    && fort.hp > 0.0
+                {
+                    fort.hp = (fort.hp - damage).max(0.0);
+                    if fort.hp <= 0.0 {
+                        events.push(Event::FortDestroyed { team });
+                    }
+                }
+            }
         }
     }
     for squad in squads.iter_mut() {

@@ -1,7 +1,7 @@
 # The numbers of the game, a table a system. `cargo sim run --set squads.rifleman.range=120`
 # changes one for one run, and `cargo play` applies an edit when it is saved.
 
-# `title`, or a start of src/scenarios.rs: match, skirmish, cover, path, crowd.
+# `title`, or a start of src/scenarios.rs: match, skirmish, cover, path, crowd, claim, siege.
 start = "title"
 
 [view]
@@ -40,3 +40,20 @@ fence = 0.4
 barrel = 0.5
 fence_hp = 30.0
 barrel_hp = 20.0
+
+[economy]
+start_money = 200
+pay_every = 300     # steps between pays: 5 s
+gold = 30           # each pay, a claim of each kind, and the fort alone
+water = 15
+depot = 20
+fort = 10
+claim_radius = 22.0 # pixels across a claim's ring, three quarters as tall
+take_steps = 300    # steps a side stands on a claim alone to take it
+
+[forts]
+hp = 600.0
+small_arms = 0.5    # the share of a hit's damage the logs take
+reach = 48.0        # pixels from the walls a squad stands to get men back
+mend_every = 180    # steps between men back
+man_share = 0.25    # a man back costs this share of his squad's cost

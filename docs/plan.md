@@ -2,11 +2,11 @@
 
 ## Status
 
-Written by session 1, 2026-11-28. Read this first, then the milestone in hand.
+Written by session 2, 2026-11-28. Read this first, then the milestone in hand.
 
-- Milestone in hand: **M2, held ground and forts**. Nothing of it is built.
-- M1 is done: see "M1 as built" below for what it left and how it is checked.
-- Known wrong or thin: see "Open" at the end of M1 as built.
+- Milestone in hand: **M3, dynamiters and TNT**. Nothing of it is built.
+- M1 and M2 are done: see "M1 as built" and "M2 as built" below for what each left and how it is checked.
+- Known wrong or thin: see "Open" at the end of each "as built".
 
 ## The game
 
@@ -22,6 +22,14 @@ Decided in session 1, so a later session need not decide them again:
 - The team colors come from one sprite file: `assets/units.sprites` and `assets/forts.sprites` are blue, and `scripts/team_colors.py` writes their red twins. Run it after editing either.
 - The map is written by `scripts/make_map.py`, which also writes the minimap sprite. Edit the script, not `assets/world.map`.
 
+Decided in session 2:
+
+- The recruit buttons are always on the panel; blue has one fort, so nothing is selected first. A recruit comes out at the gate and walks 36 pixels out, to a spot no squad of its side holds or is walking to.
+- A squad is on a claim when its middle is inside the claim's ring, an ellipse `claim_radius` across and three quarters as tall. One side alone counts up a step a step to `take_steps`, and a claim held by the other side flips straight to it; both sides on it freeze the count; no one on it counts it down a step a step. A side arriving alone where the other had a count starts from 1.
+- A fort pays `fort` each pay by itself, so a side with no claims can still recruit.
+- An idle squad fires at the enemy fort in its range when no enemy squad is in range. A siege order (right-click on the fort) fires at the fort before any squad, as an attack order does at its squad. Small arms do `small_arms` of their damage to a fort: TNT (M3) is meant to be what breaks forts.
+- The win or the loss holds `END_HOLD` steps before a click or `start` leaves it for the title, with a new match and the tuning kept.
+
 ## Milestones
 
 Each ends with `cargo test` and `cargo lint` passing and its check.
@@ -30,7 +38,7 @@ Each ends with `cargo test` and `cargo lint` passing and its check.
 
 The map with rocks, fences, barrels, forts and claims, desert ground, the view moved by keys and by the pointer at an edge, the minimap; the title screen and the pause; pistoleros and riflemen of both sides; select by click, by box and with Shift, Ctrl and a digit for groups; right-click to move, round rocks, or to attack, Shift to queue; idle squads fire, men fall, cover cuts damage; shot sounds. Check: a test per rule, `cargo sim check` over a skirmish, and the screenshots.
 
-### M2, held ground and forts
+### M2, held ground and forts — done
 
 - A claim is taken by a squad standing on it, within its radius, with no enemy squad inside it, for a few seconds; it pays its holder every few seconds, the amounts in `[economy]`; the ring and flag show the holder and the progress. Events and sounds `claim_taken`.
 - Money on the panel. Recruit buttons on the panel when the fort is selected or always (decide), each with its cost, greyed when short; a recruited squad walks out of the fort's gate. Sound `recruited`.
@@ -81,3 +89,26 @@ Open: known thin, none of it wrong by a test.
 - Men do not look for the cover beside them: a squad's formation is fixed about its middle, so the player places it.
 - The selection marks under the men are faint; the bar over a selected squad is what reads.
 - The owner has not played it yet.
+
+## M2 as built
+
+Session 2, 2026-11-28. `cargo test` (42 tests) and `cargo lint` pass; `cargo sim check --set start=match --frames 1800`, `cargo sim check --from scripts/routes/route_won.json` and `cargo sim fuzz --set start=match --runs 40` pass.
+
+Where things are:
+
+- `economy.rs` holds the money (`World.economy`, `money[team.index()]`), the claims' taking (on each `Claim`: `owner`, `taker`, `progress`), the pay, `recruit(world, team, kind, events)` and men back (`Squad.mend` counts toward `forts.mend_every`). M5's red calls `economy::recruit` with `Team::Red`; its sound plays only for blue.
+- `[economy]` and `[forts]` in `tuning.toml` are the numbers. A fort's hit points are `Fort.hp`, its walls `Fort::rect`, its gate `Fort::gate`; `terrain::fort_frame` picks its look, frames 0 to 3 of `fort_blue`, poses of broken parts in `assets/forts.sprites` (run `scripts/team_colors.py` after editing it). Fires and smoke are drawn from the tick, with no state.
+- The panel: money at x 268, the recruit buttons at 338 and 380 (`hud::buttons(world)`, `hud::button(world, action)` for tests), Stop at the right. `control::step` returns the button pressed, and `World::act` does it, since recruiting needs the whole world.
+- Events: `claim_taken` (sound `claim`), `paid` every pay for both sides, `recruited` (`recruit`, blue's only), `reinforced`, `fort_destroyed` (`win` or `loss`). Screens `won` and `lost`, with `screen_since`.
+- Goals: `claim_taken` (blue holds a claim), `recruited` (blue has more than three squads), `won`. `scripts/routes/route_won.json` is hand-scripted, not searched: from the title, recruit two pistoleros, box-select all five, right-click the minimap south-east of red's fort, Shift-right-click it east of the fort, centre the view on it and Shift-right-click the fort; red's fort falls at frame 5885 with no man lost. It replays in under a second under the checks.
+- The starts `claim` (blue pistoleros by blue's water tower) and `siege` (blue riflemen and pistoleros by the east wall of red's fort, red's three squads 30 further out from its gate than in `match`).
+
+Open: known thin, none of it wrong by a test.
+
+- Squads still stack when ordered to one spot at different times; the route's five squads crowd the east wall of red's fort, against the map's edge.
+- Red does nothing with its money until M5.
+- A siege order whose wall point cannot be reached would make a path again every step.
+- `paid` is two events every five seconds; a run's event list is mostly shots and pays.
+- The fires and the hit-point bar are plain rects; the damaged frames are the M6 art pass's to improve.
+- `AGENTS.md` is not UTF-8: its times sign is the single byte 0xD7. This file has one such byte too. Edit both as Latin-1 or fix them to UTF-8.
+- The owner has not played M1 or M2 yet.

@@ -10,7 +10,7 @@ use crate::view::{self, mirror};
 use crate::World;
 
 /// Every start `build` knows.
-pub const NAMES: [&str; 5] = ["match", "skirmish", "cover", "path", "crowd"];
+pub const NAMES: [&str; 7] = ["match", "skirmish", "cover", "path", "crowd", "claim", "siege"];
 
 /// Sets up the start `name` on a world that has its terrain and nothing else.
 pub fn build(world: &mut World, name: &str) {
@@ -63,6 +63,29 @@ pub fn build(world: &mut World, name: &str) {
                 world.spawn(Team::Blue, kind, at + vec2((i % 3) as f32 * 40.0 - 40.0, (i / 3) as f32 * 40.0 - 20.0));
             }
             world.control.camera = view::centered_on(at);
+        }
+        "claim" => {
+            // Blue pistoleros 50 west of blue's water tower, cells 58-59 of rows
+            // 28-29, which no one holds.
+            let tower = vec2(59.0 * 8.0, 29.0 * 8.0);
+            world.spawn(Team::Blue, Kind::Pistolero, tower + vec2(-50.0, 0.0));
+            world.control.camera = view::centered_on(tower);
+        }
+        "siege" => {
+            // Blue riflemen and pistoleros by the east wall of red's fort, out of
+            // reach of red's three squads 30 out from its gate, on the west.
+            let fort = world.terrain.fort(Team::Red).pos;
+            world.spawn(Team::Blue, Kind::Rifleman, fort + vec2(58.0, -14.0));
+            world.spawn(Team::Blue, Kind::Pistolero, fort + vec2(54.0, 16.0));
+            let gate = world.terrain.fort(Team::Blue).pos + vec2(48.0, 0.0);
+            for (kind, at) in [
+                (Kind::Pistolero, vec2(8.0, -30.0)),
+                (Kind::Pistolero, vec2(8.0, 30.0)),
+                (Kind::Rifleman, vec2(20.0, 0.0)),
+            ] {
+                world.spawn(Team::Red, kind, mirror(gate + at + vec2(30.0, 0.0)));
+            }
+            world.control.camera = view::centered_on(fort);
         }
         other => panic!("no start `{other}`: the starts are title, {}", NAMES.join(", ")),
     }

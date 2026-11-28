@@ -133,6 +133,16 @@ pub enum Order {
     Move { to: Vec2 },
     /// Walk into range of that squad and fire at it until it is gone.
     Attack { squad: u32 },
+    /// Walk into range of that team's fort and fire at it until it falls.
+    Siege { fort: Team },
+}
+
+/// What a squad fires at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "at", rename_all = "snake_case")]
+pub enum Target {
+    Squad { id: u32 },
+    Fort { team: Team },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -148,10 +158,12 @@ pub struct Squad {
     /// The waypoints of the order in hand, and the point they lead to.
     pub path: Vec<Vec2>,
     pub path_goal: Option<Vec2>,
-    /// The squad it fires at, chosen each step by `combat`.
-    pub target: Option<u32>,
+    /// What it fires at, chosen each step by `combat`.
+    pub target: Option<Target>,
     /// Whether it walked this step. Infantry fire only while they stand.
     pub moving: bool,
+    /// Steps it has stood short of men by its fort, toward the next man back.
+    pub mend: u32,
 }
 
 impl Squad {
@@ -180,6 +192,7 @@ impl Squad {
             path_goal: None,
             target: None,
             moving: false,
+            mend: 0,
         }
     }
 
@@ -275,6 +288,23 @@ pub fn step(squads: &mut [Squad], terrain: &Terrain, tuning: &SquadsTuning) {
                     }
                     break Some(*at);
                 }
+                Some(Order::Siege { fort: team }) => {
+                    let team = *team;
+                    let Some(fort) = terrain.forts.iter().find(|fort| fort.team == team && fort.hp > 0.0) else {
+                        squad.orders.remove(0);
+                        squad.path.clear();
+                        squad.path_goal = None;
+                        continue;
+                    };
+                    if fort.distance_to(squad.pos) <= kt.range * 0.85 {
+                        squad.path.clear();
+                        squad.path_goal = None;
+                        break None;
+                    }
+                    // The wall nearest the squad when the order began, kept while
+                    // the path to it lasts.
+                    break Some(squad.path_goal.unwrap_or_else(|| fort.approach(squad.pos)));
+                }
             }
         };
         if let Some(dest) = dest {
@@ -310,7 +340,10 @@ pub fn step(squads: &mut [Squad], terrain: &Terrain, tuning: &SquadsTuning) {
             let to = if terrain.open(place) { place } else { squad.pos };
             let way = to - man.pos;
             let length = way.length();
-            if length > 0.4 {
+            // While the squad walks, a man keeps up with his place however
+            // close he is: a squad slower than 0.4 pixels a step would
+            // otherwise have him stand every other step, his walk reset.
+            if length > 0.4 || squad.moving && length > 0.0 {
                 let delta = if length <= pace { way } else { way * (pace / length) };
                 let before = man.pos;
                 terrain.slide(&mut man.pos, delta);
