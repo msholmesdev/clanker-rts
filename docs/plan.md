@@ -2,10 +2,10 @@
 
 ## Status
 
-Written by session 4, 2026-11-28. Read this first, then the milestone in hand.
+Written by session 5, 2026-11-28. Read this first, then the milestone in hand.
 
-- Milestone in hand: **M5, the computer opponent**. Nothing of it is built.
-- M1 to M4 are done: see "M1 as built" to "M4 as built" below for what each left and how it is checked.
+- Milestone in hand: **M6, finish**. Nothing of it is built.
+- M1 to M5 are done: see "M1 as built" to "M5 as built" below for what each left and how it is checked.
 - Known wrong or thin: see "Open" at the end of each "as built".
 
 ## The game
@@ -47,6 +47,13 @@ Decided in session 4:
 - A wagon by its fort gets nothing back: there is no repair.
 - The panel: money at 218, five recruit buttons from 262, 30 wide and 32 apart, their costs without the dollar sign, which does not fit; Stop and Throw stacked at 424, 52 wide. A selected wagon shows its hit points, `60/60 hp`.
 
+Decided in session 5:
+
+- The computer plays only in `match` and the title's match, as `ai.red` and `ai.blue` say; the other starts, which the tests of single rules use, have none. The route `route_won.json` keeps red still with `ai.red = false` in its tuning, as M2 asked.
+- It thinks every `think_every` steps (red on the multiples of the clock, blue half way between) and keeps a job a squad (`Duty`) between thoughts. It gives the orders a player gives and recruits through `economy::recruit`. It sees what is on the map and the minimap, which the player sees too; there is no fog.
+- Its order of business: recruit the next of the plan or save for it; defend (an enemy within `guard_fort` of its fort or `guard_claim` of a claim it holds is met by its nearest squads not attacking or defending until they are worth more); attack with every other squad when they are worth `attack_ratio` times the enemy's army and `attack_at`, until the attackers fall below `retreat` of it; the rest to the nearest claim it does not hold, the fewest sent first. A squad's worth is its cost by its share of hit points left.
+- An attacker sieges the enemy fort and turns on an enemy squad within `engage` of it. A claim job ends when the claim is taken; the squad stays there until it is needed.
+
 ## Milestones
 
 Each ends with `cargo test` and `cargo lint` passing and its check.
@@ -75,7 +82,7 @@ The map with rocks, fences, barrels, forts and claims, desert ground, the view m
 - Recruit buttons and costs. Sounds `gatling` and the gunner's shots.
 - Check: tests of firing on the move, of the Gatling against infantry, and of TNT against a wagon.
 
-### M5, the computer opponent
+### M5, the computer opponent — done
 
 - Red recruits by a plan in tuning, sends squads to the claims it does not hold, defends a claim under attack and its fort, and attacks with a group when it is strong enough. It sees no more than a player would use.
 - Check: a test where red against a still blue takes claims and destroys the fort within a bound of frames; a test of a whole match of red against a copy of itself on the blue side, which ends with a winner within a bound. Measure the cost of a step with a full map and write it here.
@@ -170,3 +177,22 @@ Open: known thin, none of it wrong by a test.
 - No repair, and no smoke or fire on a wreck. The gun wagon's three riflemen are one hit-point pool.
 - The wagons are in no route and red does not recruit yet; M5 and M6 judge whether 200 and 260 are right. The Gatling is very strong against men by design: TNT is the answer.
 - The owner has not played M1 to M4 yet.
+
+## M5 as built
+
+Session 5, 2026-11-28. `cargo test` (70 tests, and one ignored, `step_cost`) and `cargo lint` pass; `cargo sim check --set start=match --frames 3600`, the same with `--set ai.blue=true`, and `cargo sim fuzz` of 40 runs over `match` and 20 of self-play, 3000 frames each, pass. The route still wins at frame 5893.
+
+Where things are:
+
+- `ai.rs`: `AiTuning` (`[ai]`), `Ai` in `World.ai` with a `Side` a team (`on`, `next` in the plan, `duties`), `step` (each side on its turn), `think`, `prune` (duties of the fallen, after combat), `worth` and `army`. `lib.rs` runs it after the panel's button and before the squads, and checks that duties name live squads of their side, one each, and none while a side is off.
+- As tuned: plan pistolero, rifleman, pistolero, dynamiter, rifleman, gunner, rifleman, Gatling, dynamiter; thinks every 30 steps; attacks at 1.4 times the enemy's army and 700; retreats below 0.5.
+- Against a blue that stands still (seed 1), red takes 4 claims by frame 1803, loses its first attack, and burns blue's fort at frame 7522, about 2 minutes. `tests/ai.rs` asserts it within 20000 frames and 3 claims.
+- Self-play (`ai.blue = true`), seeds 1 to 5: the fort falls at frames 14048, 10550, 13224, 15365 and 13646, 3 to 4½ minutes; blue won four of the five. `tests/ai.rs` asserts a winner within 30000 frames for seeds 1 and 2.
+- The cost of a step, measured by `cargo test --test ai step_cost -- --ignored --nocapture` over three self-play matches of up to 80 men and wagons: 0.02 ms on the mean, 4 to 9 ms at worst, a step where a thought gives several squads new paths (a distance field over the map each).
+
+Open: known thin, none of it wrong by a test.
+
+- Blue won four of five self-play matches though the map is point-symmetric: blue thinks 15 steps after red, and the squads step in the order they were raised. Look at it in M6 with more seeds.
+- The computer's dynamiters siege and attack among its own men and blast them; its attackers trickle in as they are recruited once an attack is on, and it never pulls a squad back to mend by the fort. It does not use the Throw button's spot, nor hold a reserve at home.
+- A thought that gives many orders is the slowest step, up to 9 ms; spreading the orders over steps would cut it.
+- The owner has not played M1 to M5 yet.

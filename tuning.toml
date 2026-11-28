@@ -119,3 +119,15 @@ cover = 7.0         # a blast's damage to fences and barrels, times a man's
 fort = 5.0          # and to a fort
 wagon = 4.0         # and to a wagon
 crater_for = 1200   # steps a crater stays
+
+[ai]                # the computer, in `match` and the game
+red = true          # whether it plays red, and blue too, for self-play
+blue = false
+think_every = 30    # steps between a side's thoughts
+plan = ["pistolero", "rifleman", "pistolero", "dynamiter", "rifleman", "gunner", "rifleman", "gatling", "dynamiter"]
+guard_fort = 140.0  # pixels from its fort, and a claim it holds, an enemy is a threat
+guard_claim = 60.0
+attack_ratio = 1.4  # it attacks when free squads are worth this times the enemy's army
+attack_at = 700.0   # and this much money's worth
+retreat = 0.5       # it calls the attack off below this times the enemy's army
+engage = 90.0       # pixels within which an attacker turns on an enemy squad

@@ -1,0 +1,291 @@
+//! The computer opponent: red, and blue too for self-play (`ai.blue`). Every
+//! `think_every` steps a side thinks:
+//!
+//! 1. It recruits the next kind of its plan, `ai.plan`, when it has the money,
+//!    and saves for it when it has not.
+//! 2. It defends: an enemy squad near its fort, or on or by a claim it holds,
+//!    is met by its nearest squads not attacking until they outweigh it.
+//! 3. It attacks with a group: when its squads not defending outweigh the
+//!    enemy's army `attack_ratio` times, and are worth `attack_at`, they all go
+//!    for the enemy fort, turning on enemy squads they meet on the way. When
+//!    the attackers fall below `retreat` of the enemy, the attack is over.
+//! 4. Every other squad goes to the nearest claim the side does not hold.
+//!
+//! It gives its squads the orders a player gives (move, attack, siege) and
+//! recruits as a player does. It sees no more than a player would use: where
+//! the squads are, which is on the minimap, their men and the claims' holders.
+//! What each squad was set to do is kept in `Ai`, so a squad keeps its path
+//! and its job between thoughts.
+
+use engine::prelude::*;
+use serde::{Deserialize, Serialize};
+
+use crate::economy;
+use crate::squads::{Kind, Order, Squad, Team};
+use crate::{Event, World};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AiTuning {
+    /// Whether the computer plays red in a match, and blue too, for self-play.
+    pub red: bool,
+    pub blue: bool,
+    /// Steps between a side's thoughts.
+    pub think_every: u32,
+    /// The kinds a side recruits, in order, then again from the first.
+    pub plan: Vec<Kind>,
+    /// Pixels from its fort that an enemy squad is a threat, and from a claim
+    /// it holds.
+    pub guard_fort: f32,
+    pub guard_claim: f32,
+    /// An attack starts when the squads free for it are worth this many times
+    /// the enemy's army, and at least `attack_at`; it ends when the attackers
+    /// are worth less than `retreat` times it.
+    pub attack_ratio: f32,
+    pub attack_at: f32,
+    pub retreat: f32,
+    /// Pixels within which an attacker turns on an enemy squad.
+    pub engage: f32,
+}
+
+/// What a squad of the computer was set to do.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "job", rename_all = "snake_case")]
+pub enum Job {
+    /// Take that claim, then be free.
+    Claim { claim: u32 },
+    /// Fight that enemy squad, a threat, until it is gone or no threat.
+    Defend { enemy: u32 },
+    /// Go for the enemy fort with the group.
+    Attack,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Duty {
+    pub squad: u32,
+    pub job: Job,
+}
+
+/// One side's mind.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Side {
+    /// Whether the computer plays this side.
+    pub on: bool,
+    /// The index in the plan of the next kind to recruit.
+    pub next: usize,
+    /// Each squad's job; a squad with none is free.
+    pub duties: Vec<Duty>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Ai {
+    /// Blue's, then red's, by `Team::index`.
+    pub sides: [Side; 2],
+}
+
+impl Ai {
+    pub fn side(&self, team: Team) -> &Side {
+        &self.sides[team.index()]
+    }
+}
+
+/// What a squad is worth: its cost, by the share of its hit points left.
+pub fn worth(world: &World, squad: &Squad) -> f32 {
+    let kt = world.tuning.squads.of(squad.kind);
+    let full = kt.men as f32 * kt.hp;
+    let left: f32 = squad.men.iter().map(|man| man.hp).sum();
+    kt.cost as f32 * left / full.max(1.0)
+}
+
+/// The whole of a side's squads' worth.
+pub fn army(world: &World, team: Team) -> f32 {
+    world.squads_of(team).map(|squad| worth(world, squad)).sum()
+}
+
+/// Each side the computer plays thinks on its step: red on the multiples of
+/// `think_every` of the clock, blue half way between.
+pub fn step(world: &mut World, events: &mut Vec<Event>) {
+    let every = world.tuning.ai.think_every.max(1);
+    for team in [Team::Red, Team::Blue] {
+        let offset = if team == Team::Red { 0 } else { every / 2 };
+        if world.ai.side(team).on && world.clock % every == offset {
+            think(world, team, events);
+        }
+    }
+}
+
+/// Drops the duties of squads that fell this step.
+pub fn prune(ai: &mut Ai, squads: &[Squad]) {
+    for side in &mut ai.sides {
+        side.duties.retain(|duty| squads.iter().any(|squad| squad.id == duty.squad));
+    }
+}
+
+/// One side's thought.
+pub fn think(world: &mut World, team: Team, events: &mut Vec<Event>) {
+    recruit(world, team, events);
+    let enemy = team.other();
+    let i = team.index();
+
+    // Duties of squads gone are gone, and so are those done.
+    let mut duties = std::mem::take(&mut world.ai.sides[i].duties);
+    duties.retain(|duty| world.squad(duty.squad).is_some());
+    let threats = threats(world, team);
+    duties.retain(|duty| match duty.job {
+        Job::Claim { claim } => world.terrain.claims.iter().any(|c| c.id == claim && c.owner != Some(team)),
+        Job::Defend { enemy } => threats.contains(&enemy),
+        Job::Attack => true,
+    });
+
+    // The attack is over when the attackers are too few.
+    let attackers: f32 = duties
+        .iter()
+        .filter(|duty| duty.job == Job::Attack)
+        .filter_map(|duty| world.squad(duty.squad))
+        .map(|squad| worth(world, squad))
+        .sum();
+    let enemy_army = army(world, enemy);
+    if attackers > 0.0 && attackers < enemy_army * world.tuning.ai.retreat {
+        duties.retain(|duty| duty.job != Job::Attack);
+    }
+
+    // Defend: each threat, nearest the fort first, is met until outweighed.
+    let fort = world.terrain.fort(team).pos;
+    let mut threats: Vec<u32> = threats;
+    threats.sort_by(|a, b| {
+        let d = |id: &u32| world.squad(*id).map_or(f32::INFINITY, |squad| squad.pos.distance(fort));
+        d(a).total_cmp(&d(b)).then(a.cmp(b))
+    });
+    for threat in threats {
+        let Some(foe) = world.squad(threat) else { continue };
+        let (foe_pos, foe_worth) = (foe.pos, worth(world, foe));
+        let mut held: f32 = duties
+            .iter()
+            .filter(|duty| duty.job == Job::Defend { enemy: threat })
+            .filter_map(|duty| world.squad(duty.squad))
+            .map(|squad| worth(world, squad))
+            .sum();
+        while held < foe_worth {
+            // The nearest squad that is not attacking or defending.
+            let pick = world
+                .squads_of(team)
+                .filter(|squad| {
+                    duties.iter().all(|duty| duty.squad != squad.id || matches!(duty.job, Job::Claim { .. }))
+                })
+                .map(|squad| (squad.pos.distance(foe_pos), squad.id))
+                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            let Some((_, id)) = pick else { break };
+            duties.retain(|duty| duty.squad != id);
+            duties.push(Duty { squad: id, job: Job::Defend { enemy: threat } });
+            held += world.squad(id).map_or(0.0, |squad| worth(world, squad));
+        }
+    }
+
+    // Attack, with every squad not defending, when they are enough.
+    let attacking = duties.iter().any(|duty| duty.job == Job::Attack);
+    let free: Vec<u32> = world
+        .squads_of(team)
+        .filter(|squad| {
+            duties.iter().all(|duty| duty.squad != squad.id || matches!(duty.job, Job::Claim { .. } | Job::Attack))
+        })
+        .map(|squad| squad.id)
+        .collect();
+    let free_worth: f32 = free.iter().filter_map(|id| world.squad(*id)).map(|squad| worth(world, squad)).sum();
+    let at = &world.tuning.ai;
+    let strong = free_worth >= enemy_army * at.attack_ratio && free_worth >= at.attack_at;
+    if attacking || strong {
+        for id in &free {
+            duties.retain(|duty| duty.squad != *id);
+            duties.push(Duty { squad: *id, job: Job::Attack });
+        }
+    }
+
+    // The rest go to the claims the side does not hold, the nearest with the
+    // fewest of its squads sent there first.
+    let idle: Vec<u32> =
+        world.squads_of(team).filter(|squad| duties.iter().all(|duty| duty.squad != squad.id)).map(|squad| squad.id).collect();
+    for id in idle {
+        let Some(pos) = world.squad(id).map(|squad| squad.pos) else { continue };
+        let pick = world
+            .terrain
+            .claims
+            .iter()
+            .filter(|claim| claim.owner != Some(team))
+            .map(|claim| {
+                let sent = duties.iter().filter(|duty| duty.job == Job::Claim { claim: claim.id }).count();
+                (sent, claim.pos.distance(pos), claim.id)
+            })
+            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+        if let Some((_, _, claim)) = pick {
+            duties.push(Duty { squad: id, job: Job::Claim { claim } });
+        }
+    }
+
+    // The orders for the duties, given only when they change, so a squad
+    // keeps its path.
+    let radius = world.tuning.economy.claim_radius;
+    let engage = world.tuning.ai.engage;
+    for duty in &duties {
+        let Some(squad) = world.squad(duty.squad) else { continue };
+        let order = match duty.job {
+            Job::Claim { claim } => {
+                let Some(claim) = world.terrain.claims.iter().find(|c| c.id == claim) else { continue };
+                if economy::inside(claim, squad.pos, radius) && squad.orders.is_empty() {
+                    continue;
+                }
+                Order::Move { to: claim.pos }
+            }
+            Job::Defend { enemy } => Order::Attack { squad: enemy },
+            Job::Attack => {
+                let near = world
+                    .squads_of(enemy)
+                    .map(|other| (other.distance_to(squad.pos), other.id))
+                    .filter(|(d, _)| *d <= engage)
+                    .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+                match near {
+                    Some((_, id)) => Order::Attack { squad: id },
+                    None => Order::Siege { fort: enemy },
+                }
+            }
+        };
+        let same = match (squad.orders.first(), &order) {
+            // A move to the same claim, wherever on it.
+            (Some(Order::Move { to }), Order::Move { to: want }) => to.distance(*want) < 1.0,
+            (first, _) => first == Some(&order),
+        };
+        if !same && let Some(squad) = world.squads.iter_mut().find(|squad| squad.id == duty.squad) {
+            squad.order(order, false);
+        }
+    }
+    world.ai.sides[i].duties = duties;
+}
+
+/// Recruits the next kind of the plan when the side has the money for it.
+fn recruit(world: &mut World, team: Team, events: &mut Vec<Event>) {
+    let plan = &world.tuning.ai.plan;
+    if plan.is_empty() {
+        return;
+    }
+    let side = &world.ai.sides[team.index()];
+    let kind = plan[side.next % plan.len()];
+    if economy::recruit(world, team, kind, events).is_some() {
+        let len = world.tuning.ai.plan.len();
+        let side = &mut world.ai.sides[team.index()];
+        side.next = (side.next + 1) % len;
+    }
+}
+
+/// The enemy squads near the side's fort or on or by a claim it holds.
+fn threats(world: &World, team: Team) -> Vec<u32> {
+    let at = &world.tuning.ai;
+    let fort = world.terrain.fort(team);
+    let held: Vec<Vec2> =
+        world.terrain.claims.iter().filter(|claim| claim.owner == Some(team)).map(|claim| claim.pos).collect();
+    world
+        .squads_of(team.other())
+        .filter(|foe| {
+            fort.distance_to(foe.pos) <= at.guard_fort || held.iter().any(|p| p.distance(foe.pos) <= at.guard_claim)
+        })
+        .map(|foe| foe.id)
+        .collect()
+}

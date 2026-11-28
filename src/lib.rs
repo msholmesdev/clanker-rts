@@ -9,6 +9,7 @@
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
+pub mod ai;
 pub mod combat;
 pub mod control;
 pub mod economy;
@@ -21,6 +22,7 @@ pub mod tnt;
 pub mod view;
 pub mod wagons;
 
+use ai::{Ai, AiTuning};
 use combat::Combat;
 use control::Control;
 use economy::{Economy, EconomyTuning, FortsTuning};
@@ -44,6 +46,7 @@ pub struct Tuning {
     pub economy: EconomyTuning,
     pub forts: FortsTuning,
     pub tnt: TntTuning,
+    pub ai: AiTuning,
 }
 
 impl Default for Tuning {
@@ -127,6 +130,8 @@ pub struct World {
     pub combat: Combat,
     pub wagons: Wagons,
     pub economy: Economy,
+    /// The computer's mind, a side.
+    pub ai: Ai,
     pub control: Control,
     /// The input of the last step, for `newly_pressed`.
     pub prev_input: Input,
@@ -220,6 +225,7 @@ impl Game for World {
             combat: Combat::default(),
             wagons: Wagons::default(),
             economy,
+            ai: Ai::default(),
             control: Control::new(Vec2::ZERO),
             prev_input: Input::NONE,
         };
@@ -279,6 +285,7 @@ impl Game for World {
                 if let Some(action) = action {
                     self.act(action, events);
                 }
+                ai::step(self, events);
                 squads::step(&mut self.squads, &self.terrain, &self.tuning.squads);
                 combat::step(
                     &mut self.squads,
@@ -292,6 +299,7 @@ impl Game for World {
                 wagons::step(&mut self.wagons, &self.squads, self.clock);
                 economy::step(&mut self.economy, &mut self.squads, &mut self.terrain, &self.tuning, self.tick, events);
                 control::prune(&mut self.control, &self.squads);
+                ai::prune(&mut self.ai, &self.squads);
                 if let Some(fort) = self.terrain.forts.iter().find(|fort| fort.hp <= 0.0) {
                     let screen = if fort.team == Team::Red { Screen::Won } else { Screen::Lost };
                     self.show(screen);
@@ -393,6 +401,20 @@ impl Game for World {
             && !self.control.selected.iter().any(|id| self.squad(*id).is_some_and(|squad| squad.kind.throws()))
         {
             return Err("a throw is being aimed with no dynamiters selected".into());
+        }
+        for team in [Team::Blue, Team::Red] {
+            let side = self.ai.side(team);
+            for (i, duty) in side.duties.iter().enumerate() {
+                if !self.squads_of(team).any(|squad| squad.id == duty.squad) {
+                    return Err(format!("{team:?}'s computer has a duty for squad {}, no squad of its", duty.squad));
+                }
+                if side.duties[..i].iter().any(|other| other.squad == duty.squad) {
+                    return Err(format!("{team:?}'s computer has two duties for squad {}", duty.squad));
+                }
+            }
+            if !side.duties.is_empty() && !side.on {
+                return Err(format!("{team:?}'s computer is off but has duties"));
+            }
         }
         for claim in &self.terrain.claims {
             if claim.progress > self.tuning.economy.take_steps {

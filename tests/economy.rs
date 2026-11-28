@@ -126,6 +126,8 @@ fn each_pay_brings_a_side_its_claims_and_its_fort() {
         t.economy.water = 15;
         t.economy.depot = 20;
         t.economy.fort = 10;
+        // The computer would spend red's pay.
+        t.ai.red = false;
     });
     let blue_claims = [ClaimKind::Gold, ClaimKind::Water];
     for kind in blue_claims {

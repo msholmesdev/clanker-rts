@@ -1,5 +1,6 @@
 //! The starts that tests and `sim` begin from, by the tuning's `start`: `title`
-//! and `match` are a whole match, the rest a few squads on a part of the map.
+//! and `match` are a whole match, the computer playing red (and blue) as
+//! `[ai]` says; the rest a few squads on a part of the map, no computer.
 //!
 //! `cargo sim run --set start=skirmish --frames 600 --shot end`.
 
@@ -28,6 +29,8 @@ pub fn build(world: &mut World, name: &str) {
                 world.spawn(Team::Red, kind, mirror(gate + at));
             }
             world.control.camera = view::centered_on(gate + vec2(120.0, -20.0));
+            world.ai.sides[Team::Red.index()].on = world.tuning.ai.red;
+            world.ai.sides[Team::Blue.index()].on = world.tuning.ai.blue;
         }
         "skirmish" => {
             // Two squads a side in the open south-west of the middle: the

@@ -127,6 +127,28 @@
         "fort": 2.0,
         "wagon": 4.0,
         "crater_for": 1200
+      },
+      "ai": {
+        "red": false,
+        "blue": false,
+        "think_every": 30,
+        "plan": [
+          "pistolero",
+          "rifleman",
+          "pistolero",
+          "dynamiter",
+          "rifleman",
+          "gunner",
+          "rifleman",
+          "gatling",
+          "dynamiter"
+        ],
+        "guard_fort": 140.0,
+        "guard_claim": 60.0,
+        "attack_ratio": 1.4,
+        "attack_at": 700.0,
+        "retreat": 0.5,
+        "engage": 90.0
       }
     }
   },
