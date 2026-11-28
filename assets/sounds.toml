@@ -1,0 +1,68 @@
+# The sounds, each a table named by its sound. `cargo sim sound NAME` writes one
+# as a WAV and a picture. Shots are quiet: many play at once in a fight.
+
+[pistol]
+wave = "noise"
+frequency = 0.55
+slide = -0.3
+punch = 0.6
+sustain = 0.03
+decay = 0.2
+volume = 0.10
+
+[rifle]
+wave = "noise"
+frequency = 0.34
+slide = -0.2
+punch = 0.7
+sustain = 0.03
+decay = 0.28
+volume = 0.12
+
+[blast]
+wave = "noise"
+frequency = 0.14
+slide = -0.08
+punch = 0.8
+sustain = 0.2
+decay = 0.6
+volume = 0.3
+
+[claim]
+wave = "square"
+frequency = 0.45
+change_amount = 0.4
+change_speed = 0.6
+duty = 0.2
+sustain = 0.15
+decay = 0.3
+volume = 0.22
+
+[recruit]
+wave = "square"
+frequency = 0.35
+change_amount = 0.3
+change_speed = 0.55
+duty = 0.3
+sustain = 0.2
+decay = 0.2
+volume = 0.2
+
+[win]
+wave = "square"
+frequency = 0.3
+slide = 0.25
+repeat_speed = 0.5
+vibrato_depth = 0.1
+vibrato_speed = 0.4
+sustain = 0.4
+decay = 0.5
+volume = 0.25
+
+[loss]
+wave = "saw"
+frequency = 0.35
+slide = -0.25
+sustain = 0.4
+decay = 0.6
+volume = 0.25

@@ -1,0 +1,44 @@
+# The colors of the text sprites: KEY NAME #rrggbb, and the ramps, dark to light.
+# B b P are blue's team color and X x Y red's: scripts/team_colors.py swaps them.
+k ink           #1a1c2c
+w white         #f4f0e4
+S skin_dark     #a0604a
+s skin          #d8966c
+T skin_light    #f0c094
+H leather_dark  #3a2218
+h leather       #6b4428
+J leather_light #9c6c40
+a straw         #d8b060
+W wood_dark     #4a2c1c
+o wood          #7a4c2c
+O wood_light    #b07a48
+R rock_dark     #5a4650
+r rock          #87707a
+Q rock_light    #b4a09a
+B blue_dark     #1e2c5e
+b blue          #3a5cb8
+P blue_light    #78a4ec
+X red_dark      #5c1822
+x red           #b0323e
+Y red_light     #ec6a5e
+G steel_dark    #343c4a
+g steel         #76829a
+L steel_light   #bccada
+Z gold_dark     #a26a16
+y gold          #f2c23e
+U gold_light    #fff0a0
+c water         #4aa0e0
+V cactus_dark   #2e5a32
+v cactus        #5c9442
+t tnt           #d03828
+f flame         #ffa040
+ramp skin S s T
+ramp leather H h J
+ramp wood W o O
+ramp rock R r Q
+ramp blue B b P
+ramp red X x Y
+ramp steel G g L
+ramp gold Z y U
+ramp cactus V v
+ramp straw J a U

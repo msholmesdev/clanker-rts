@@ -1,0 +1,109 @@
+# The infantry, blue. scripts/team_colors.py writes units_red.sprites from this
+# file: run it after every edit. Frames: 0 stand, 1-3 walk (stride, pass,
+# stride), 4 fire, 5 fallen. The origin is between the feet.
+
+sprite pistolero_blue
+origin 5 11
+shade topleft
+outline ramp k
+part head
+..aaa..
+aaaaaaa
+..ssk..
+..sss..
+
+part body
+.bbbbb.
+bbbbbbs
+.bbbbbg
+
+part aim
+.bbbbb..
+bbbbbbsg
+.bbbbb..
+
+part stand
+..hhh..
+..h.h..
+..h.h..
+.kk.kk.
+
+part stride
+..hhh..
+.hh.hh.
+.h...h.
+kk...kk
+
+part pass
+..hhh..
+...hh..
+...h...
+...kk..
+
+part fallen
+.a.........
+aaasbbbbhhk
+.a..bbbbhhk
+
+pose stand 2 7 body 2 4 head 2 0
+pose stride 2 7 body 2 5 head 2 1
+pose pass 2 7 body 2 4 head 2 0
+pose stride 2 7 body 2 5 head 2 1
+pose stand 2 7 aim 2 4 head 2 0
+pose fallen 0 8
+
+sprite rifleman_blue
+origin 5 11
+shade topleft
+outline ramp k
+part head
+..hhh.g
+.hhhhhg
+..ssk.o
+..sss.o
+
+part head_aim
+..hhh..
+.hhhhh.
+..ssk..
+..sss..
+
+part body
+.bbbbbo
+bbbbbbs
+.bbbbb.
+
+part aim
+.bbbbb...
+bbbbbbogg
+.bbbbb...
+
+part stand
+..ggg..
+..g.g..
+..g.g..
+.kk.kk.
+
+part stride
+..ggg..
+.gg.gg.
+.g...g.
+kk...kk
+
+part pass
+..ggg..
+...gg..
+...g...
+...kk..
+
+part fallen
+.h.........
+hhssbbbbggk
+.h..bbbbggk
+
+pose stand 2 7 body 2 4 head 2 0
+pose stride 2 7 body 2 5 head 2 1
+pose pass 2 7 body 2 4 head 2 0
+pose stride 2 7 body 2 5 head 2 1
+pose stand 2 7 aim 2 4 head_aim 2 0
+pose fallen 0 8

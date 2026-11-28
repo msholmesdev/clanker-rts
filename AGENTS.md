@@ -1,6 +1,6 @@
 # RTS
 
-A game on Clanker Engine, a 2D engine in Rust made for AI agents: everything is code or plain data, and every frame can be run, read, drawn and checked headless. It is empty so far: the world clears the canvas.
+Claim Jumpers, a real-time strategy game in the Old West, on Clanker Engine, a 2D engine in Rust made for AI agents: everything is code or plain data, and every frame can be run, read, drawn and checked headless. It is built over several sessions, by the milestones in `docs/plan.md`.
 
 ## Tools
 
@@ -11,15 +11,23 @@ A game on Clanker Engine, a 2D engine in Rust made for AI agents: everything is 
 
 ## The project
 
-- The canvas is 320Ã—180. The window scales it Ã—4, and screenshots Ã—2 unless `--scale` says otherwise.
+- The canvas is 480×270 (`Game::CANVAS_SIZE`): the view of the world is the top 230 rows, the panel the bottom 40. The world is 1600×960, the map's 200×120 cells of 8. Screenshots are ×1 unless `--scale` says otherwise; use `--scale 2` or `3` to see the pixels.
 - The origin is top-left, +x is right, +y is down. Units are pixels and seconds.
 - The game steps at a fixed 60 Hz. Frame 0 is the state after `new`, frame N the state after N steps.
-- `src/lib.rs` is the game, a `World` that implements the engine's `Game`. `tuning.toml` holds its tuning, `bg_color = "#202838"`, the clear color. Asset files go in `assets/`, which does not exist yet.
-- The buttons are `left`, `right`, `up`, `down`, `a`, `b` and `start`. In the window: arrows or WASD, Space or Z for `a`, X for `b`, Enter for `start`. Game code reads `Input`, never keys.
-- The mouse is read only by a game that sets `Game::POINTER`: then `Input` has the left, right and middle buttons and the pointer in canvas pixels, and scripts write it as `mouse_left@120,40`. Shift, Ctrl, the digit keys and the mouse wheel are read only by a game that sets `Game::KEYS`, and scripts write them as `shift+mouse_left@120,40`, `ctrl+3` and `wheel_down`. The guide has the rest.
-- `tests/dependencies.rs` checks the dependencies, and `tests/rts.rs` the assets folder and the cleared canvas.
-- `docs/plan.md` holds the milestones and, at its top, the status: where the last session stopped.
-- The modules of `src/`, one line each: only `lib.rs` so far.
+- `tuning.toml` holds the tuning, a table a system: `start`, `[view]`, `[squads]` with a table a kind, `[cover]`. `start = "title"` is the game; any other name is a start of `src/scenarios.rs`, past the title: `cargo sim run --set start=skirmish`.
+- The game reads the mouse (`Game::POINTER`) and Shift, Ctrl and the digits (`Game::KEYS`). Scripts write them as `mouse_left@120,40`, `shift+mouse_right@120,40` and `ctrl+3`; the pointer is in canvas pixels, and a world point is the camera plus it. `start` is Enter in the window.
+- `assets/`: `palette.txt`, the sprite files, `world.map`, `sounds.toml`. Two scripts write some of them; edit the script, then run it from the repository: `python scripts/make_map.py` writes `world.map` and `minimap.sprites`, and `python scripts/team_colors.py` writes `units_red.sprites` and `forts_red.sprites` from the blue files.
+- `docs/plan.md` holds the milestones and, at its top, the status: where the last session stopped, and the decisions already made.
+- The modules of `src/`, one line each:
+  - `lib.rs`: `World`, `Tuning`, `Event`, `Screen` and the `impl Game`; `step` runs control, squads, combat in that order; the invariants.
+  - `view.rs`: the screen's layout, the camera, the minimap's scale, `mirror` for red's twin of a point.
+  - `terrain.rs`: the map, cover (fences, barrels), claims and forts made from its spawns; `path`, `open`, `slide`, `cover`; drawing the ground.
+  - `squads.rs`: `Team`, `Kind`, `Squad`, `Man`, `Order`; the formation, walking the orders, drawing the men.
+  - `combat.rs`: choosing a target, shots, damage after cover, the fallen, tracers.
+  - `control.rs`: the player's input: selection, box, groups, right-click orders, the minimap, panel buttons.
+  - `hud.rs`: the panel, its buttons (`Action`), the minimap, the title and pause screens, the pointer.
+  - `scenarios.rs`: the starts by name.
+- `tests/`: a file a system, `control.rs`, `squads.rs`, `combat.rs`, and `rts.rs` for the whole game (assets, starts, screens, the engine's checks). `tests/common/mod.rs` has the helpers: a world at a start, clicks and drags at pixels, `run_until`. `dependencies.rs` checks the dependencies.
 
 ## Working rules
 
@@ -37,9 +45,11 @@ A game on Clanker Engine, a 2D engine in Rust made for AI agents: everything is 
 
 ## Commands
 
-- `cargo test`: every test of the game.
+- `cargo test`: every test of the game, about 10 s.
 - `cargo lint`: clippy on the game and its tools with warnings as errors. It enforces the bans that keep game code deterministic.
+- `cargo sim run --set start=skirmish --input "mouse_left@150,90:2 @330,170:3 wait:200" --shot end --scale 2`: a start, a box drag and a screenshot. The panel shows what is selected.
 - `cargo sim run --input "right:40 right+a:20"`: run a script headless. It prints the frames and the hash, and writes the state, the events and the replay in `out/sim`. `--get PATH` prints one field of the end state, `--events all` the events.
 - `cargo sim run --input "right:40" --shot end`: the same with a Ã—2 PNG of the end frame in `out/sim`. `--sheet every:10` puts up to 16 frames on one sheet, and `--pick X,Y` names every draw command that wrote that pixel.
 - `cargo play`: the window, to play. R resets, F12 bookmarks the frame on screen, Esc quits. It applies edits to `tuning.toml` and the asset files as they are saved. An agent that opens it gives it `--out out/test/NAME`.
+- `cargo sim check --set start=match --frames 1800`: the determinism, restore and per-step checks, about 3.7 ms a step for the serialized map.
 - `cargo sim assets` draws every sprite and map on one sheet, `cargo sim sound NAME` writes a sound as a WAV and a picture, `cargo sim check` and `cargo sim fuzz` check runs, and `cargo sim search` finds input that reaches a goal. `cargo sim run --help` lists every flag, and the guide has the rest.

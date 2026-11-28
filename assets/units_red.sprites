@@ -1,0 +1,107 @@
+# Written by scripts/team_colors.py from units.sprites: edit that, not this.
+
+sprite pistolero_red
+origin 5 11
+shade topleft
+outline ramp k
+part head
+..aaa..
+aaaaaaa
+..ssk..
+..sss..
+
+part body
+.xxxxx.
+xxxxxxs
+.xxxxxg
+
+part aim
+.xxxxx..
+xxxxxxsg
+.xxxxx..
+
+part stand
+..hhh..
+..h.h..
+..h.h..
+.kk.kk.
+
+part stride
+..hhh..
+.hh.hh.
+.h...h.
+kk...kk
+
+part pass
+..hhh..
+...hh..
+...h...
+...kk..
+
+part fallen
+.a.........
+aaasxxxxhhk
+.a..xxxxhhk
+
+pose stand 2 7 body 2 4 head 2 0
+pose stride 2 7 body 2 5 head 2 1
+pose pass 2 7 body 2 4 head 2 0
+pose stride 2 7 body 2 5 head 2 1
+pose stand 2 7 aim 2 4 head 2 0
+pose fallen 0 8
+
+sprite rifleman_red
+origin 5 11
+shade topleft
+outline ramp k
+part head
+..hhh.g
+.hhhhhg
+..ssk.o
+..sss.o
+
+part head_aim
+..hhh..
+.hhhhh.
+..ssk..
+..sss..
+
+part body
+.xxxxxo
+xxxxxxs
+.xxxxx.
+
+part aim
+.xxxxx...
+xxxxxxogg
+.xxxxx...
+
+part stand
+..ggg..
+..g.g..
+..g.g..
+.kk.kk.
+
+part stride
+..ggg..
+.gg.gg.
+.g...g.
+kk...kk
+
+part pass
+..ggg..
+...gg..
+...g...
+...kk..
+
+part fallen
+.h.........
+hhssxxxxggk
+.h..xxxxggk
+
+pose stand 2 7 body 2 4 head 2 0
+pose stride 2 7 body 2 5 head 2 1
+pose pass 2 7 body 2 4 head 2 0
+pose stride 2 7 body 2 5 head 2 1
+pose stand 2 7 aim 2 4 head_aim 2 0
+pose fallen 0 8

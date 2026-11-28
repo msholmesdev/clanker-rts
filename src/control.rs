@@ -1,0 +1,273 @@
+//! The player's hand: the pointer, what is selected, the groups, the box being
+//! dragged, and the orders the mouse gives. Only blue's squads are selected.
+//!
+//! Left click or drag a box to select, Shift to add. Right-click to move, or on
+//! an enemy to attack, Shift to queue. Ctrl and a digit keep the selection as a
+//! group, the digit alone selects it again, Shift and the digit add it. The
+//! minimap moves the view with the left button and orders a move with the right.
+
+use engine::prelude::*;
+use serde::{Deserialize, Serialize};
+
+use crate::hud::{self, Action};
+use crate::squads::{Order, Squad, Team};
+use crate::terrain::Terrain;
+use crate::view::{self, ViewTuning};
+use crate::Event;
+
+/// A drag shorter than this on both axes is a click.
+const CLICK: f32 = 3.0;
+/// Pixels between the spots squads ordered together are sent to.
+const SPREAD: f32 = 20.0;
+/// Steps the spot of an order shows.
+const MARKER_FOR: u32 = 30;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Marker {
+    pub pos: Vec2,
+    pub attack: bool,
+    pub until: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Control {
+    /// The world point at the view's top-left.
+    pub camera: Vec2,
+    /// The pointer of the last step, for drawing it.
+    pub pointer: Option<(i32, i32)>,
+    /// Ids of blue squads, in the order they were selected.
+    pub selected: Vec<u32>,
+    /// Ten groups, by digit.
+    pub groups: Vec<Vec<u32>>,
+    /// Where a left drag in the view began, in the world.
+    pub drag: Option<Vec2>,
+    /// Whether the left button went down on the minimap and is held.
+    pub minimap_held: bool,
+    pub marker: Option<Marker>,
+}
+
+impl Control {
+    pub fn new(camera: Vec2) -> Control {
+        Control {
+            camera: view::clamp_camera(camera),
+            pointer: None,
+            selected: Vec::new(),
+            groups: vec![Vec::new(); 10],
+            drag: None,
+            minimap_held: false,
+            marker: None,
+        }
+    }
+
+    /// The world point under the pointer, if it is over the view.
+    pub fn pointer_world(&self) -> Option<Vec2> {
+        let pointer = self.pointer?;
+        view::in_view(pointer).then(|| view::to_world(self.camera, pointer))
+    }
+}
+
+/// The topmost squad of `team` with a man under `p`.
+pub fn squad_at(squads: &[Squad], p: Vec2, team: Team) -> Option<u32> {
+    squads.iter().rev().find(|squad| squad.team == team && squad.hit_by(p)).map(|squad| squad.id)
+}
+
+/// The spots `n` squads ordered to `p` together go to: `p`, then the places
+/// round it, nearest first.
+pub fn spread(p: Vec2, n: usize, terrain: &Terrain) -> Vec<Vec2> {
+    const AROUND: [(f32, f32); 9] =
+        [(0.0, 0.0), (1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0), (1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)];
+    (0..n)
+        .map(|i| {
+            let (x, y) = AROUND[i % AROUND.len()];
+            let ring = (i / AROUND.len() + 1) as f32;
+            terrain.nearest_open(p + vec2(x, y) * SPREAD * ring)
+        })
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn step(
+    control: &mut Control,
+    squads: &mut [Squad],
+    terrain: &Terrain,
+    input: &Input,
+    prev: &Input,
+    tick: u32,
+    tuning: &ViewTuning,
+    events: &mut Vec<Event>,
+) {
+    let pressed = input.newly_pressed(prev);
+    control.pointer = input.pointer;
+    control.camera = view::step_camera(control.camera, input, tuning);
+    if control.marker.as_ref().is_some_and(|marker| marker.until <= tick) {
+        control.marker = None;
+    }
+    let pointer = input.pointer;
+    let world = control.pointer_world();
+
+    // The left button: a box or a click in the view, the minimap, a button.
+    if pressed.mouse_left
+        && let Some(p) = pointer
+    {
+        if let Some(at) = world {
+            control.drag = Some(at);
+        } else if let Some(at) = view::minimap_to_world(p) {
+            control.minimap_held = true;
+            control.camera = view::centered_on(at);
+        } else if let Some(button) = hud::buttons(control, squads).into_iter().find(|b| b.enabled && b.contains(p)) {
+            press(button.action, control, squads);
+        }
+    } else if input.mouse_left
+        && control.minimap_held
+        && let Some(at) = pointer.and_then(view::minimap_to_world)
+    {
+        control.camera = view::centered_on(at);
+    }
+    if !input.mouse_left && prev.mouse_left {
+        control.minimap_held = false;
+        if let Some(start) = control.drag.take() {
+            // A pointer that left the view ends the box at the view's edge.
+            let end = match pointer {
+                Some(p) => view::to_world(control.camera, (p.0, p.1.min(view::VIEW_H as i32 - 1))),
+                None => start,
+            };
+            select(control, squads, start, end, input.shift);
+        }
+    }
+
+    // The right button: an order, in the view or on the minimap.
+    if pressed.mouse_right
+        && let Some(p) = pointer
+    {
+        let at = world.or_else(|| view::minimap_to_world(p));
+        if let Some(at) = at {
+            order(control, squads, terrain, at, input.shift, tick, events);
+        }
+    }
+
+    // The digits: Ctrl keeps a group, Shift adds one, alone selects one.
+    let digits = pressed.digits();
+    for (n, _) in digits.iter().enumerate().filter(|(_, down)| **down) {
+        if input.ctrl {
+            control.groups[n] = control.selected.clone();
+        } else if input.shift {
+            for id in control.groups[n].clone() {
+                if !control.selected.contains(&id) {
+                    control.selected.push(id);
+                }
+            }
+        } else {
+            control.selected = control.groups[n].clone();
+        }
+    }
+    prune(control, squads);
+}
+
+/// The squads selected by a click at `start` or a box from `start` to `end`.
+fn select(control: &mut Control, squads: &[Squad], start: Vec2, end: Vec2, add: bool) {
+    let picked: Vec<u32> = if (end.x - start.x).abs() < CLICK && (end.y - start.y).abs() < CLICK {
+        squad_at(squads, end, Team::Blue).into_iter().collect()
+    } else {
+        let rect = Rect::new(
+            start.x.min(end.x),
+            start.y.min(end.y),
+            (end.x - start.x).abs(),
+            (end.y - start.y).abs(),
+        );
+        squads
+            .iter()
+            .filter(|squad| squad.team == Team::Blue && squad.men.iter().any(|man| rect.contains(man.pos)))
+            .map(|squad| squad.id)
+            .collect()
+    };
+    if !add {
+        control.selected = picked;
+    } else if picked.len() == 1 && control.selected.contains(&picked[0]) {
+        // Shift and a click on a selected squad takes it out.
+        control.selected.retain(|id| *id != picked[0]);
+    } else {
+        for id in picked {
+            if !control.selected.contains(&id) {
+                control.selected.push(id);
+            }
+        }
+    }
+}
+
+/// The selected squads ordered to `at`: an attack on the enemy squad there, or a
+/// move, spread round it.
+fn order(
+    control: &mut Control,
+    squads: &mut [Squad],
+    terrain: &Terrain,
+    at: Vec2,
+    queue: bool,
+    tick: u32,
+    events: &mut Vec<Event>,
+) {
+    let chosen: Vec<usize> =
+        control.selected.iter().filter_map(|id| squads.iter().position(|squad| squad.id == *id)).collect();
+    if chosen.is_empty() {
+        return;
+    }
+    let enemy = squad_at(squads, at, Team::Red);
+    match enemy {
+        Some(target) => {
+            for &i in &chosen {
+                squads[i].order(Order::Attack { squad: target }, queue);
+            }
+        }
+        None => {
+            let spots = spread(at, chosen.len(), terrain);
+            for (&i, to) in chosen.iter().zip(spots) {
+                squads[i].order(Order::Move { to }, queue);
+            }
+        }
+    }
+    control.marker = Some(Marker { pos: at, attack: enemy.is_some(), until: tick + MARKER_FOR });
+    events.push(Event::Ordered { squads: chosen.len() as u32, attack: enemy.is_some() });
+}
+
+/// What a panel button does.
+pub fn press(action: Action, control: &mut Control, squads: &mut [Squad]) {
+    match action {
+        Action::Stop => {
+            for squad in squads.iter_mut().filter(|squad| control.selected.contains(&squad.id)) {
+                squad.stop();
+            }
+        }
+    }
+}
+
+/// Drops squads that are gone from the selection and the groups.
+pub fn prune(control: &mut Control, squads: &[Squad]) {
+    let alive = |id: &u32| squads.iter().any(|squad| squad.id == *id && squad.team == Team::Blue);
+    control.selected.retain(alive);
+    for group in &mut control.groups {
+        group.retain(alive);
+    }
+}
+
+/// The box being dragged and the spot of the last order, in the world.
+pub fn draw_world(d: &mut DrawList, control: &Control, tick: u32) {
+    if let (Some(start), Some(end)) = (control.drag, control.pointer_world()) {
+        let rect = Rect::new(
+            start.x.min(end.x).floor(),
+            start.y.min(end.y).floor(),
+            (end.x - start.x).abs().floor() + 1.0,
+            (end.y - start.y).abs().floor() + 1.0,
+        );
+        if rect.w >= CLICK || rect.h >= CLICK {
+            d.rect(rect, Color::rgba(232, 240, 112, 40)).tag("hud", 1);
+            d.rect_outline(rect, Color::hex(0xe8f070)).tag("hud", 1);
+        }
+    }
+    if let Some(marker) = &control.marker {
+        let left = marker.until.saturating_sub(tick);
+        let r = 2.0 + (left / 6) as f32;
+        let color = if marker.attack { Color::hex(0xd03828) } else { Color::hex(0xe8f070) };
+        let p = vec2(marker.pos.x.floor(), marker.pos.y.floor());
+        d.rect(Rect::new(p.x - r, p.y, 2.0 * r + 1.0, 1.0), color).tag("hud", 2);
+        d.rect(Rect::new(p.x, p.y - r * 0.75, 1.0, 1.5 * r + 1.0), color).tag("hud", 2);
+    }
+}

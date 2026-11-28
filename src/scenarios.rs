@@ -1,0 +1,69 @@
+//! The starts that tests and `sim` begin from, by the tuning's `start`: `title`
+//! and `match` are a whole match, the rest a few squads on a part of the map.
+//!
+//! `cargo sim run --set start=skirmish --frames 600 --shot end`.
+
+use engine::prelude::*;
+
+use crate::squads::{Kind, Team};
+use crate::view::{self, mirror};
+use crate::World;
+
+/// Every start `build` knows.
+pub const NAMES: [&str; 5] = ["match", "skirmish", "cover", "path", "crowd"];
+
+/// Sets up the start `name` on a world that has its terrain and nothing else.
+pub fn build(world: &mut World, name: &str) {
+    match name {
+        "match" => {
+            // Each side: two squads of pistoleros and one of riflemen, outside
+            // its fort's gate.
+            let gate = world.terrain.fort(Team::Blue).pos + vec2(48.0, 0.0);
+            for (kind, at) in [
+                (Kind::Pistolero, vec2(8.0, -30.0)),
+                (Kind::Pistolero, vec2(8.0, 30.0)),
+                (Kind::Rifleman, vec2(20.0, 0.0)),
+            ] {
+                world.spawn(Team::Blue, kind, gate + at);
+                world.spawn(Team::Red, kind, mirror(gate + at));
+            }
+            world.control.camera = view::centered_on(gate + vec2(120.0, -20.0));
+        }
+        "skirmish" => {
+            // Two squads a side in the open south-west of the middle: the
+            // riflemen 100 apart, in each other's range, the pistoleros 70
+            // apart, out of theirs.
+            let at = vec2(568.0, 728.0);
+            world.spawn(Team::Blue, Kind::Pistolero, at + vec2(-35.0, -16.0));
+            world.spawn(Team::Blue, Kind::Rifleman, at + vec2(-50.0, 16.0));
+            world.spawn(Team::Red, Kind::Pistolero, at + vec2(35.0, -16.0));
+            world.spawn(Team::Red, Kind::Rifleman, at + vec2(50.0, 16.0));
+            world.control.camera = view::centered_on(at);
+        }
+        "cover" => {
+            // Riflemen behind the fence at cells 44 to 49 of row 64 against
+            // riflemen in the open to the north, and the same in the open to
+            // the east, out of each other's way.
+            let fence = vec2(47.0 * 8.0, 64.0 * 8.0 + 4.0);
+            world.spawn(Team::Blue, Kind::Rifleman, fence + vec2(0.0, 9.0));
+            world.spawn(Team::Red, Kind::Rifleman, fence + vec2(0.0, -80.0));
+            world.control.camera = view::centered_on(fence);
+        }
+        "path" => {
+            // One squad west of the ridge at cols 92 and 93, rows 16 to 50,
+            // with passes at rows 27-28 and 44-45.
+            world.spawn(Team::Blue, Kind::Pistolero, vec2(85.0 * 8.0, 24.0 * 8.0));
+            world.control.camera = view::centered_on(vec2(92.0 * 8.0, 26.0 * 8.0));
+        }
+        "crowd" => {
+            // Six blue squads near the middle, for selection and groups.
+            let at = vec2(880.0, 640.0);
+            for i in 0..6 {
+                let kind = if i % 2 == 0 { Kind::Pistolero } else { Kind::Rifleman };
+                world.spawn(Team::Blue, kind, at + vec2((i % 3) as f32 * 40.0 - 40.0, (i / 3) as f32 * 40.0 - 20.0));
+            }
+            world.control.camera = view::centered_on(at);
+        }
+        other => panic!("no start `{other}`: the starts are title, {}", NAMES.join(", ")),
+    }
+}

@@ -1,1 +1,42 @@
-bg_color = "#202838"
+# The numbers of the game, a table a system. `cargo sim run --set squads.rifleman.range=120`
+# changes one for one run, and `cargo play` applies an edit when it is saved.
+
+# `title`, or a start of src/scenarios.rs: match, skirmish, cover, path, crowd.
+start = "title"
+
+[view]
+key_speed = 300.0   # pixels a second
+edge_speed = 300.0
+
+[squads]
+spacing = 7.0       # pixels between the men of a formation
+
+[squads.pistolero]
+men = 5
+hp = 10.0
+speed = 34.0        # pixels a second
+range = 50.0        # pixels
+damage = 2.0
+reload = 40         # steps between shots, and up to a quarter more
+hit_near = 0.8
+hit_far = 0.45
+cost = 100
+
+[squads.rifleman]
+men = 5
+hp = 10.0
+speed = 20.0
+range = 110.0
+damage = 3.0
+reload = 90
+hit_near = 0.7
+hit_far = 0.5
+cost = 120
+
+[cover]
+reach = 10.0        # pixels from a man toward the shooter that cover counts
+rock = 0.6          # the share of damage each cuts
+fence = 0.4
+barrel = 0.5
+fence_hp = 30.0
+barrel_hp = 20.0

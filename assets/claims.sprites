@@ -1,0 +1,90 @@
+# The claims: a gold claim, a water tower and a rail depot, each on the 2x2
+# cells of its spawn, its origin on their middle. The flag shows the holder:
+# frame 0 nobody, 1 blue, 2 red.
+
+sprite gold_claim
+origin 8 8
+................
+.....RRRRRR.....
+...RRrrrrrrRR...
+..RrrrrQQrrrrR..
+.RrrrWWWWWWrrrR.
+.RrrrWkkkkWrrrR.
+RrrrrWkkkkWrrrrR
+RrrrrWkkkkWrrrrR
+.RRrrWkkkkWrrRR.
+...RRoooooo.RR..
+..yZ..o..o.yZy..
+.yUyZ.o..o.ZyyZ.
+..ZZ..o..o..ZZ..
+................
+
+sprite water_tower
+origin 7 18
+....WWWWWW....
+..WWooooooWW..
+.WOOOOOOOOooW.
+.WOooooooooWW.
+.WGGGGGGGGGGW.
+.WOoooooooooW.
+.WOoooooooooW.
+.WGGGGGGGGGGW.
+.WOoooooooooW.
+..WWWWWWWWWW..
+..W.W....W.W..
+..W..W..W..W..
+..W...WW...W..
+..W...WW...W..
+..W..W..W..W..
+..W.W....W.W..
+..WW......WW..
+..W........W..
+..W..cc....W..
+.WWW.cccc.WWW.
+
+sprite depot
+origin 12 9
+..GGGGGGGGGGGGGGGGGGGG..
+.GLLLLLLLLLLLLLLLLLLLLG.
+GLLLLLLLLLLLLLLLLLLLLLLG
+GggggggggggggggggggggggG
+GggggggggggggggggggggggG
+GGGGGGGGGGGGGGGGGGGGGGGG
+WOOOOOOOOOOOOOOOOOOOOOOW
+WOOOOOOOZyyyyyyZOOOOOOOW
+WOkkOOOOOOOOOOOOOOOOkkOW
+WOkkOOOOOWWWWOOOOOOOkkOW
+WOOOOOOOOWkkWOOOOOOOOOOW
+WWWWWWWWWWkkWWWWWWWWWWWW
+oOoOoOoOoOoOoOoOoOoOoOoO
+OoOoOoOoOoOoOoOoOoOoOoOo
+WWWWWWWWWWWWWWWWWWWWWWWW
+
+sprite flag
+origin 0 8
+gwww.
+gwwww
+gwww.
+g....
+g....
+g....
+g....
+G....
+
+gbbb.
+gbbbb
+gbbb.
+g....
+g....
+g....
+g....
+G....
+
+gxxx.
+gxxxx
+gxxx.
+g....
+g....
+g....
+g....
+G....
