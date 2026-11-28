@@ -111,7 +111,7 @@ impl Kind {
     /// wagon's bed and team, whichever way it turns.
     pub fn body(self) -> Rect {
         if self.wagon() {
-            Rect::new(-10.0, -8.0, 20.0, 16.0)
+            Rect::new(-18.0, -15.0, 36.0, 22.0)
         } else {
             Rect::new(-4.0, -11.0, 8.0, 12.0)
         }

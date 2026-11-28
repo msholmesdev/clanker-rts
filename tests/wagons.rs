@@ -10,6 +10,7 @@ use engine::prelude::*;
 use rts::hud::{self, Action};
 use rts::squads::{Kind, Order, Team};
 use rts::tnt::{self, Stick};
+use rts::wagons;
 use rts::{Event, Tuning, World};
 
 /// The open stretch of ground of the `wagons` start.
@@ -161,20 +162,21 @@ fn a_wagon_turns_the_way_it_rolls_and_raises_dust() {
 
     let mut list = DrawList::new();
     world.draw(&mut list);
-    let drawn: Vec<(&str, u32, f32)> = list
+    let drawn: Vec<(&str, u32, bool)> = list
         .commands()
         .iter()
         .filter(|command| command.tag.as_ref().is_some_and(|tag| tag.kind == "blue" && tag.id == id))
         .filter_map(|command| match &command.op {
-            Op::Sprite { name, frame, angle, .. } => Some((*name, *frame, *angle)),
+            Op::Sprite { name, frame, flip_x, .. } => Some((*name, *frame, *flip_x)),
             _ => None,
         })
         .collect();
     assert_eq!(drawn.len(), 1, "{drawn:?}");
-    let (name, frame, angle) = drawn[0];
+    let (name, frame, flip) = drawn[0];
     assert_eq!(name, "gatling_blue");
     assert!((1..=3).contains(&frame), "the wheels turn: frame {frame}");
-    assert_eq!(angle, heading(&world));
+    assert_eq!(flip, wagons::faces_left(heading(&world)));
+    assert!(!wagons::faces_left(0.0) && wagons::faces_left(3.0) && wagons::faces_left(-2.0));
 
     let n = run_until(&mut world, 600, |w| w.squad(id).is_some_and(|squad| squad.orders.is_empty()) && w.wagons.dust.is_empty());
     assert!(n < 600, "the dust settled after it stopped");
@@ -220,7 +222,7 @@ fn a_wagon_that_falls_leaves_a_wreck() {
         .commands()
         .iter()
         .filter(|command| command.tag.as_ref().is_some_and(|tag| tag.kind == "fallen"))
-        .filter(|command| matches!(&command.op, Op::Sprite { name: "gunner_blue", frame: 5, angle, .. } if *angle == 1.0))
+        .filter(|command| matches!(&command.op, Op::Sprite { name: "gunner_blue", frame: 5, flip_x: false, angle, .. } if *angle == 0.0))
         .count();
     assert_eq!(wrecks, 1);
 }

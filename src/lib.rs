@@ -193,11 +193,20 @@ impl Game for World {
         AssetFile { name: "forts_red.sprites", bytes: include_bytes!("../assets/forts_red.sprites") },
         AssetFile { name: "claims.sprites", bytes: include_bytes!("../assets/claims.sprites") },
         AssetFile { name: "terrain.sprites", bytes: include_bytes!("../assets/terrain.sprites") },
+        AssetFile { name: "ground.sprites", bytes: include_bytes!("../assets/ground.sprites") },
         AssetFile { name: "ui.sprites", bytes: include_bytes!("../assets/ui.sprites") },
         AssetFile { name: "tnt.sprites", bytes: include_bytes!("../assets/tnt.sprites") },
         AssetFile { name: "minimap.sprites", bytes: include_bytes!("../assets/minimap.sprites") },
         AssetFile { name: "world.map", bytes: include_bytes!("../assets/world.map") },
-        AssetFile { name: "sounds.toml", bytes: include_bytes!("../assets/sounds.toml") },
+        AssetFile { name: "sounds/pistol.wav", bytes: include_bytes!("../assets/sounds/pistol.wav") },
+        AssetFile { name: "sounds/rifle.wav", bytes: include_bytes!("../assets/sounds/rifle.wav") },
+        AssetFile { name: "sounds/gunner.wav", bytes: include_bytes!("../assets/sounds/gunner.wav") },
+        AssetFile { name: "sounds/gatling.wav", bytes: include_bytes!("../assets/sounds/gatling.wav") },
+        AssetFile { name: "sounds/blast.wav", bytes: include_bytes!("../assets/sounds/blast.wav") },
+        AssetFile { name: "sounds/claim.wav", bytes: include_bytes!("../assets/sounds/claim.wav") },
+        AssetFile { name: "sounds/recruit.wav", bytes: include_bytes!("../assets/sounds/recruit.wav") },
+        AssetFile { name: "sounds/win.wav", bytes: include_bytes!("../assets/sounds/win.wav") },
+        AssetFile { name: "sounds/loss.wav", bytes: include_bytes!("../assets/sounds/loss.wav") },
     ];
     const CANVAS_SIZE: (u32, u32) = (480, 270);
     const POINTER: bool = true;

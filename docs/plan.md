@@ -2,9 +2,9 @@
 
 ## Status
 
-Written by session 5, 2026-11-28. Read this first, then the milestone in hand.
+Written by session 6, 2026-11-28. Read this first, then the milestone in hand.
 
-- Milestone in hand: **M6, finish**. Nothing of it is built.
+- Milestone in hand: **M6, finish**. The first art and sound pass is built (see "M6 so far" at the end); balance, the controls on the title, and what the owner finds are not.
 - M1 to M5 are done: see "M1 as built" to "M5 as built" below for what each left and how it is checked.
 - Known wrong or thin: see "Open" at the end of each "as built".
 
@@ -53,6 +53,13 @@ Decided in session 5:
 - It thinks every `think_every` steps (red on the multiples of the clock, blue half way between) and keeps a job a squad (`Duty`) between thoughts. It gives the orders a player gives and recruits through `economy::recruit`. It sees what is on the map and the minimap, which the player sees too; there is no fog.
 - Its order of business: recruit the next of the plan or save for it; defend (an enemy within `guard_fort` of its fort or `guard_claim` of a claim it holds is met by its nearest squads not attacking or defending until they are worth more); attack with every other squad when they are worth `attack_ratio` times the enemy's army and `attack_at`, until the attackers fall below `retreat` of it; the rest to the nearest claim it does not hold, the fewest sent first. A squad's worth is its cost by its share of hit points left.
 - An attacker sieges the enemy fort and turns on an enemy squad within `engage` of it. A claim job ends when the claim is taken; the squad stays there until it is needed.
+
+Decided in session 6, at the owner's word (the sounds were "Galaga, not a western"; the ground flat; the buildings too flat and small; the wagon not readable as a wagon with horses):
+
+- The sounds are WAV files written by `scripts/make_sounds.py`, not sfxr: shots of a crack, a body of noise and a low boom with a canyon's echoes, dynamite a long boom and its debris, the claim a dinner triangle, recruiting two notes of a bugle, the win its charge, the loss a tolling bell. Each is scaled to the energy the sfxr sound it replaced had, a dB or two louder for the shots.
+- The ground is drawn in layers: six sands of noise, wide multiplied patches of hardpan, the map's tiles (rock as red sandstone mesas with cliff faces, dry grass, worn trails from each gate to the claims, scatter of plants and stones, mesquite and saguaros on cells of their own), then the mesas' shadows to the bottom right, multiplied. The palette's rock ramp is now sandstone; water and flame took blue-light and gold to make room for two sages.
+- Buildings take more room than their cells, upward, over the same solid cells and gate, so nothing the game does changes: the fort is 72x82 over its 48x48, the claim buildings stand at the back of their ring.
+- Wagons are drawn side on, as the men are, flipped by `wagons::faces_left`; the heading still turns in the state as M4 made it, and nothing reads the sprite's angle. The M4 decision to draw them from above with `rotate` is undone.
 
 ## Milestones
 
@@ -196,3 +203,16 @@ Open: known thin, none of it wrong by a test.
 - The computer's dynamiters siege and attack among its own men and blast them; its attackers trickle in as they are recruited once an attack is on, and it never pulls a squad back to mend by the fort. It does not use the Throw button's spot, nor hold a reserve at home.
 - A thought that gives many orders is the slowest step, up to 9 ms; spreading the orders over steps would cut it.
 - The owner has not played M1 to M5 yet.
+
+## M6 so far
+
+Session 6, 2026-11-28: the first art and sound pass. `cargo test` (70 tests) and `cargo lint` pass; `cargo sim check --set start=match --frames 1800` and `--set start=wagons --frames 900`, and `cargo sim fuzz --set start=match --runs 20` pass. Nobody has heard the sounds: `cargo sim sound` gives their numbers and pictures, and the owner should listen in `cargo play`.
+
+- The scripts: `make_sounds.py`, `make_ground.py`, `make_buildings.py`, `make_wagons.py`, as AGENTS.md lists. `ClaimKind::flag` places each claim's flag on its building, by the numbers `make_buildings.py` prints. A wagon's body box (clicks, its selection, its bar) is 36x22 to cover the horses.
+- The `look` line of a match's first frame went from 41% one color to 18%.
+
+Open:
+
+- The fort's footprint is still 6x6 cells; the owner said buildings may take more room. Making the solid cells bigger moves the gate and the recruits' spot and needs the route searched again.
+- Units walk over the claim buildings and the trees, which are not solid. The far horse is mostly hidden by the near one. The ruin of the fort is thin. The men cast no shadows.
+- Balance from the self-play numbers, the controls on the title, and the blue bias of M5's open list are still to do.

@@ -146,21 +146,159 @@ for r in range(16, 51):
         put_both(92, r, "#")
         put_both(93, r, "#")
 
+# Grass: patches of dry grass where a smooth noise of the cells is high, on the
+# open sand of the blue half, mirrored.
+
+
+def smooth(c, r, size, salt):
+    """Value noise of the cells, `size` cells between its corners, in [0, 1)."""
+    gx, gy = c / size, r / size
+    x0, y0 = int(gx), int(gy)
+    fx, fy = gx - x0, gy - y0
+    fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+    v = lambda x, y: h(x * 31 + salt, y * 17 - salt)
+    top = v(x0, y0) + (v(x0 + 1, y0) - v(x0, y0)) * fx
+    bottom = v(x0, y0 + 1) + (v(x0 + 1, y0 + 1) - v(x0, y0 + 1)) * fx
+    return top + (bottom - top) * fy
+
+
+for r in range(H):
+    for c in range(W // 2):
+        n = 0.65 * smooth(c, r, 9, 5) + 0.35 * smooth(c, r, 4, 9)
+        if n > 0.66 and grid[r][c] == ".":
+            put_both(c, r, ",")
+
+# Trails: worn dirt from the fort's gate to each claim on its side and to the
+# middle, found round the rock by a search whose cost wanders with a noise, so
+# they bend, then smoothed and two or three cells wide. Mirrored for red. They
+# cover only sand and grass, and stop short of a claim, which stays on sand.
+import heapq
+
+
+def search(start, goal):
+    best = {start: 0.0}
+    came = {}
+    heap = [(0.0, start)]
+    while heap:
+        cost, (c, r) = heapq.heappop(heap)
+        if (c, r) == goal:
+            break
+        if cost > best[(c, r)]:
+            continue
+        for dc in (-1, 0, 1):
+            for dr in (-1, 0, 1):
+                if dc == dr == 0:
+                    continue
+                nc, nr = c + dc, r + dr
+                if not (2 <= nc < W - 2 and 2 <= nr < H - 2):
+                    continue
+                if grid[nr][nc] in "#FAZ":
+                    continue
+                step = (1.414 if dc and dr else 1.0) * (1.0 + 2.5 * smooth(nc, nr, 6, 77))
+                # Keep off the rock's foot.
+                if any(grid[nr + a][nc + b] == "#" for a in (-1, 0, 1) for b in (-1, 0, 1)):
+                    step += 3.0
+                if cost + step < best.get((nc, nr), 1e9):
+                    best[(nc, nr)] = cost + step
+                    came[(nc, nr)] = (c, r)
+                    heapq.heappush(heap, (cost + step, (nc, nr)))
+    path = [goal]
+    while path[-1] != start:
+        path.append(came[path[-1]])
+    return path[::-1]
+
+
+def catmull(points, steps=6):
+    out = []
+    pts = [points[0]] + points + [points[-1]]
+    for i in range(1, len(pts) - 2):
+        p0, p1, p2, p3 = pts[i - 1], pts[i], pts[i + 1], pts[i + 2]
+        for k in range(steps):
+            t = k / steps
+            out.append(tuple(
+                0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t * t
+                       + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t * t * t)
+                for j in (0, 1)))
+    out.append(points[-1])
+    return out
+
+
+trail_cells = set()
+GATE = (fc + 7, fr + 3)
+ends = [(c + 1, r + 1) for _, c, r in CLAIMS]
+for goal in ends:
+    path = search(GATE, goal)
+    # Stop a few cells short of the claim's middle.
+    path = [p for p in path if (p[0] - goal[0]) ** 2 + (p[1] - goal[1]) ** 2 > 9]
+    points = path[::5] + [path[-1]]
+    width = 1.5 if goal != (100, 60) else 1.8
+    for (x, y) in catmull([(float(a), float(b)) for a, b in points]):
+        for r in range(int(y) - 2, int(y) + 3):
+            for c in range(int(x) - 2, int(x) + 3):
+                if (c - x) ** 2 + (r - y) ** 2 <= width * width:
+                    trail_cells.add((c, r))
+for (c, r) in trail_cells:
+    if 0 <= c < W and 0 <= r < H and grid[r][c] in ".,":
+        put_both(c, r, ":")
+
+# Trees and tall saguaros: on open sand or grass, a cell of their own, away from
+# the trails, the claims, the forts and each other, beside rock more often.
+plants = []
+for r in range(4, H - 6):
+    for c in range(4, W // 2):
+        near_rock = any(grid[r + a][c + b] == "#" for a in range(-4, 5) for b in range(-4, 5))
+        if h(c * 7 + 3, r * 13 + 1) > (0.035 if near_rock else 0.008):
+            continue
+        if not is_clear(c, r) or abs(r - RAIL_ROW) <= 3:
+            continue
+        if any(grid[r + a][c + b] not in ".," for a in range(-2, 3) for b in range(-2, 3)):
+            continue
+        if any((c - x) ** 2 + (r - y) ** 2 < 36 for x, y in plants):
+            continue
+        plants.append((c, r))
+        put_both(c, r, "T" if h(c, r * 3) < 0.5 else "S")
+
 HEADER = """# The map of the game. Written by scripts/make_map.py: edit that, not this.
 kind sand
 kind rock solid
 kind fort solid
 kind rail
+kind trail
+kind grass
+kind tree
+kind saguaro
 
 tile sand .
-autotile rock rock_parts versions 2
+autotile rock rock_parts versions 3
 tile fort .
 tile rail rail
+autotile trail trail_parts versions 3
+autotile grass grass_parts versions 3 join tree saguaro
+tile tree .
+tile saguaro .
 
 scatter sand tuft 4
-scatter sand pebble 3
+scatter sand pebble 2
+scatter sand grass_tuft 3
+scatter sand sagebrush 2
+scatter sand stones 1
+scatter sand crack 1
+scatter sand tumbleweed 1
+scatter sand flowers 1
+scatter sand boulder 1 up:sand down:sand left:sand right:sand
 scatter sand cactus 1 up:sand down:sand left:sand right:sand
 scatter sand bones 8 down:rock
+scatter grass grass_tuft 20
+scatter grass sagebrush 8
+scatter grass flowers 6
+scatter trail hoofprints 3
+scatter trail pebble 4
+scatter tree mesquite 100
+scatter saguaro saguaro 100
+scatter rock face_mid 100 down:!rock left:rock right:rock
+scatter rock face_l 100 down:!rock left:!rock right:rock
+scatter rock face_r 100 down:!rock left:rock right:!rock
+scatter rock face_lr 100 down:!rock left:!rock right:!rock
 
 map world
 cell 8 8
@@ -169,6 +307,10 @@ legend . = sand
 legend # = rock
 legend F = fort
 legend _ = rail
+legend : = trail
+legend , = grass
+legend T = tree
+legend S = saguaro
 legend A = fort + fort_blue
 legend Z = fort + fort_red
 legend g = sand + gold
@@ -185,8 +327,8 @@ with open("assets/world.map", "w", newline="\n") as f:
         f.write("".join(row) + "\n")
 
 # The minimap: one pixel for 25x25 world pixels, 64x38, the cell under each
-# pixel's middle. `r` rock, `O` sand, `g` rail, `o` fort ground.
-MINI = {"#": "r", "_": "g", "F": "o", "A": "o", "Z": "o"}
+# pixel's middle. `R` rock, `O` sand, `J` trail, `a` grass, `g` rail, `o` fort ground.
+MINI = {"#": "R", "_": "g", "F": "o", "A": "o", "Z": "o", ":": "J", ",": "a"}
 with open("assets/minimap.sprites", "w", newline="\n") as f:
     f.write("# The minimap's ground. Written by scripts/make_map.py.\n")
     f.write("sprite minimap\n")

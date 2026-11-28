@@ -248,6 +248,6 @@ pub fn draw_claims(d: &mut DrawList, terrain: &Terrain, tuning: &EconomyTuning, 
             Some(Team::Blue) => 1,
             Some(Team::Red) => 2,
         };
-        d.sprite("flag", claim.pos + vec2(9.0, 2.0)).frame(frame).tag("claim", claim.id);
+        d.sprite("flag", claim.pos + claim.kind.flag()).frame(frame).tag("claim", claim.id);
     }
 }

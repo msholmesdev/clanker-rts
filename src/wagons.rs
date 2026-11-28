@@ -1,8 +1,10 @@
 //! Wagons: the gun wagon and the Gatling, each a squad of one man, the wagon.
 //! How a wagon turns to the way it rolls or to what it fires at, the dust its
-//! wheels throw up, and its picture: a team and a bed seen from above, turned
-//! with `rotate` and the sprite's `rotsprite` steps. Their kinds and numbers are
-//! `kinds`', their walking `squads`', their firing `combat`'s.
+//! wheels throw up, and its picture: the wagon and its horses seen from the
+//! side, as the men are, facing right, and flipped to face left when it heads
+//! left (`faces_left`). The heading turns smoothly in the state; the picture
+//! shows which way it faces. Their kinds and numbers are `kinds`', their
+//! walking `squads`', their firing `combat`'s.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -38,6 +40,12 @@ pub fn turn(from: f32, to: f32, step: f32) -> f32 {
     out
 }
 
+/// Whether a wagon heading `heading` is drawn facing left: when it heads more
+/// left than right.
+pub fn faces_left(heading: f32) -> bool {
+    heading.abs() > FRAC_PI_2
+}
+
 /// The dust that has settled goes, and rolling wagons raise more behind them.
 pub fn step(wagons: &mut Wagons, squads: &[Squad], clock: u32) {
     wagons.dust.retain(|burst| !burst.finished(clock));
@@ -46,7 +54,8 @@ pub fn step(wagons: &mut Wagons, squads: &[Squad], clock: u32) {
     }
     for squad in squads.iter().filter(|squad| squad.kind.wagon() && squad.moving) {
         for man in &squad.men {
-            let back = vec2(man.heading.cos(), man.heading.sin()) * -9.0;
+            // From under the back wheels.
+            let back = vec2(if faces_left(man.heading) { 16.0 } else { -16.0 }, 4.0);
             wagons.dust.push(Burst::new(DUST, man.pos + back, clock, squad.id));
         }
     }
@@ -65,18 +74,18 @@ const DUST: Emitter = Emitter {
     fade: true,
 };
 
-/// One wagon: its frame as a man's, 0 still, 1 to 3 rolling, 4 firing, turned
-/// to its heading.
+/// One wagon: its frame as a man's, 0 still, 1 to 3 rolling, 4 firing, facing
+/// the way it heads.
 pub fn draw(d: &mut DrawList, squad: &Squad, man: &Man) {
     d.sprite(squad.kind.sprite(squad.team), man.pos)
         .frame(squads::frame(man))
-        .rotate(man.heading)
+        .flip_x(faces_left(man.heading))
         .tag(team_tag(squad.team), squad.id);
 }
 
-/// A wreck left where a wagon fell.
+/// A wreck left where a wagon fell, facing as it was.
 pub fn draw_wreck(d: &mut DrawList, sprite: &'static str, pos: Vec2, heading: f32) {
-    d.sprite(sprite, pos).frame(5).rotate(heading).tag("fallen", 0);
+    d.sprite(sprite, pos).frame(5).flip_x(faces_left(heading)).tag("fallen", 0);
 }
 
 /// The dust, over the ground and under nothing else that matters.
