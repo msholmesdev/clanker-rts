@@ -21,7 +21,7 @@ const TEXT: Color = Color::hex(0xf4f0e4);
 const DIM: Color = Color::hex(0xb07a48);
 const GOLD: Color = Color::hex(0xf2c23e);
 
-/// What a panel button does. M3 adds the throw.
+/// What a panel button does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {
@@ -29,6 +29,9 @@ pub enum Action {
     Stop,
     /// A squad of the kind comes out of blue's fort, for its cost.
     Recruit { kind: Kind },
+    /// Aims a throw of the selected dynamiters, or puts it away: the next left
+    /// click in the view is the spot.
+    Throw,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -48,10 +51,14 @@ impl Button {
 }
 
 /// Where the money is written on the panel.
-const MONEY_X: f32 = 268.0;
+const MONEY_X: f32 = 258.0;
+/// The left of the recruit buttons, and of Stop and Throw.
+const RECRUIT_X: f32 = 300.0;
+const ORDERS_X: f32 = 412.0;
 
 /// The buttons on the panel now: a recruit button a kind, each with its cost
-/// and greyed when blue is short of it, and Stop.
+/// and greyed when blue is short of it, then Stop and Throw, greyed with no
+/// squad or no dynamiters selected.
 pub fn buttons(world: &World) -> Vec<Button> {
     let money = world.economy.money(Team::Blue);
     let mut list: Vec<Button> = Kind::ALL
@@ -60,7 +67,7 @@ pub fn buttons(world: &World) -> Vec<Button> {
         .map(|(i, &kind)| {
             let cost = world.tuning.squads.of(kind).cost;
             Button {
-                rect: Rect::new(338.0 + i as f32 * 42.0, VIEW_H + 4.0, 38.0, 32.0),
+                rect: Rect::new(RECRUIT_X + i as f32 * 36.0, VIEW_H + 4.0, 34.0, 32.0),
                 label: format!("${cost}"),
                 icon: Some(kind.sprite(Team::Blue)),
                 action: Action::Recruit { kind },
@@ -69,11 +76,18 @@ pub fn buttons(world: &World) -> Vec<Button> {
         })
         .collect();
     list.push(Button {
-        rect: Rect::new(SCREEN_W - 52.0, VIEW_H + 4.0, 48.0, 14.0),
+        rect: Rect::new(ORDERS_X, VIEW_H + 4.0, 64.0, 15.0),
         label: "STOP".into(),
         icon: None,
         action: Action::Stop,
         enabled: !world.control.selected.is_empty(),
+    });
+    list.push(Button {
+        rect: Rect::new(ORDERS_X, VIEW_H + 21.0, 64.0, 15.0),
+        label: "THROW".into(),
+        icon: None,
+        action: Action::Throw,
+        enabled: control::can_throw(&world.control, &world.squads),
     });
     list
 }
@@ -96,6 +110,10 @@ pub fn draw(d: &mut DrawList, world: &World) {
         }
         Screen::Play | Screen::Paused => {
             draw_panel(d, world);
+            if world.control.aiming {
+                d.rect(Rect::new(0.0, 0.0, SCREEN_W, 13.0), Color::rgba(26, 28, 44, 170)).tag("hud", 0);
+                centered(d, 3.0, "Left-click the spot to throw at; right-click: cancel", Color::hex(0xffa040));
+            }
             if world.screen == Screen::Paused {
                 d.rect(Rect::new(0.0, 0.0, SCREEN_W, VIEW_H), Color::rgba(26, 28, 44, 140)).tag("hud", 0);
                 centered(d, VIEW_H / 2.0 - 8.0, "PAUSED", GOLD);
@@ -150,6 +168,7 @@ fn draw_title(d: &mut DrawList) {
     let lines = [
         "Left click or drag: select     Shift: add",
         "Right click: move, attack      Shift: queue",
+        "THROW, then left click: dynamite a spot",
         "Ctrl+digit: keep group   digit: select it",
         "Arrows, WASD or the edge: look    Enter: pause",
     ];
@@ -167,7 +186,12 @@ fn draw_panel(d: &mut DrawList, world: &World) {
     draw_money(d, world);
     for button in buttons(world) {
         let r = button.rect;
-        let (face, label) = if button.enabled { (Color::hex(0x7a4c2c), TEXT) } else { (Color::hex(0x4a2c1c), DIM) };
+        let held = button.action == Action::Throw && world.control.aiming;
+        let (face, label) = match (button.enabled, held) {
+            (true, true) => (Color::hex(0xa26a16), Color::hex(0xfff0a0)),
+            (true, false) => (Color::hex(0x7a4c2c), TEXT),
+            (false, _) => (Color::hex(0x4a2c1c), DIM),
+        };
         d.rect(r, face).tag("hud", 0);
         d.rect_outline(r, INK).tag("hud", 0);
         let x = (r.x + (r.w - button.label.len() as f32 * 8.0) / 2.0).floor();
@@ -223,7 +247,7 @@ fn draw_selection(d: &mut DrawList, world: &World) {
         world.control.selected.iter().filter_map(|id| world.squads.iter().find(|squad| squad.id == *id)).collect();
     match selected.as_slice() {
         [] => {
-            d.text(vec2(x, y), "Drag round your squads,", DIM).tag("hud", 0);
+            d.text(vec2(x, y), "Drag round squads,", DIM).tag("hud", 0);
             d.text(vec2(x, y + 12.0), "right-click to send.", DIM).tag("hud", 0);
         }
         [squad] => {
@@ -231,9 +255,13 @@ fn draw_selection(d: &mut DrawList, world: &World) {
             d.text(vec2(x, y), squad.kind.name(), TEXT).tag("hud", 0);
             let men = format!("{}/{} men", squad.men.len(), kt.men);
             d.text(vec2(x, y + 11.0), men, DIM).tag("hud", 0);
+            let throws = squad.kind.throws();
             let what = match (squad.orders.first(), squad.target) {
+                (_, Some(Target::Fort { .. })) if throws => "blasting fort",
                 (_, Some(Target::Fort { .. })) => "firing at fort",
+                (_, Some(_)) if throws => "throwing",
                 (_, Some(_)) => "firing",
+                (Some(Order::Throw { .. }), None) => "to the throw",
                 (Some(Order::Attack { .. }), None) => "closing in",
                 (Some(Order::Siege { .. }), None) => "to the fort",
                 (Some(Order::Move { .. }), None) => "riding",
@@ -279,6 +307,13 @@ fn draw_pointer(d: &mut DrawList, world: &World) {
             control::squad_at(&world.squads, at, Team::Red).is_some()
                 || control::fort_at(&world.terrain, at, Team::Red).is_some()
         });
-    let sprite = if over_enemy { "cursor_attack" } else { "cursor" };
+    let aiming = world.screen == Screen::Play && world.control.aiming && view::in_view((x, y));
+    let sprite = if aiming {
+        "cursor_throw"
+    } else if over_enemy {
+        "cursor_attack"
+    } else {
+        "cursor"
+    };
     d.sprite(sprite, p).tag("hud", 9);
 }

@@ -10,7 +10,7 @@ use crate::view::{self, mirror};
 use crate::World;
 
 /// Every start `build` knows.
-pub const NAMES: [&str; 7] = ["match", "skirmish", "cover", "path", "crowd", "claim", "siege"];
+pub const NAMES: [&str; 8] = ["match", "skirmish", "cover", "path", "crowd", "claim", "siege", "dynamite"];
 
 /// Sets up the start `name` on a world that has its terrain and nothing else.
 pub fn build(world: &mut World, name: &str) {
@@ -86,6 +86,14 @@ pub fn build(world: &mut World, name: &str) {
                 world.spawn(Team::Red, kind, mirror(gate + at + vec2(30.0, 0.0)));
             }
             world.control.camera = view::centered_on(fort);
+        }
+        "dynamite" => {
+            // Red riflemen behind the fence at cells 44 to 49 of row 64, and
+            // blue dynamiters 62 to the north, in throwing range.
+            let fence = vec2(47.0 * 8.0, 64.0 * 8.0 + 4.0);
+            world.spawn(Team::Red, Kind::Rifleman, fence + vec2(0.0, 9.0));
+            world.spawn(Team::Blue, Kind::Dynamiter, fence + vec2(0.0, -62.0));
+            world.control.camera = view::centered_on(fence + vec2(0.0, -20.0));
         }
         other => panic!("no start `{other}`: the starts are title, {}", NAMES.join(", ")),
     }

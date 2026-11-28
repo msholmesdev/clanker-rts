@@ -47,16 +47,19 @@ pub enum Kind {
     Pistolero,
     /// Slow, strong at range.
     Rifleman,
+    /// Throws TNT at a spot: no gun, a blast that hurts all in its radius.
+    Dynamiter,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 2] = [Kind::Pistolero, Kind::Rifleman];
+    pub const ALL: [Kind; 3] = [Kind::Pistolero, Kind::Rifleman, Kind::Dynamiter];
 
     /// Its name on the panel, plural.
     pub fn name(self) -> &'static str {
         match self {
             Kind::Pistolero => "Pistoleros",
             Kind::Rifleman => "Riflemen",
+            Kind::Dynamiter => "Dynamiters",
         }
     }
 
@@ -66,7 +69,14 @@ impl Kind {
             (Kind::Pistolero, Team::Red) => "pistolero_red",
             (Kind::Rifleman, Team::Blue) => "rifleman_blue",
             (Kind::Rifleman, Team::Red) => "rifleman_red",
+            (Kind::Dynamiter, Team::Blue) => "dynamiter_blue",
+            (Kind::Dynamiter, Team::Red) => "dynamiter_red",
         }
+    }
+
+    /// Whether its men throw TNT rather than fire.
+    pub fn throws(self) -> bool {
+        self == Kind::Dynamiter
     }
 }
 
@@ -82,12 +92,14 @@ pub struct KindTuning {
     pub speed: f32,
     /// How far a man shoots, in pixels.
     pub range: f32,
-    /// Damage of a shot that hits a man in the open.
+    /// Damage of a shot that hits a man in the open; a dynamiter's is his
+    /// stick's at the middle of its blast.
     pub damage: f32,
     /// Steps between a man's shots, and up to a quarter more at random.
     pub reload: u32,
     /// The chance a shot hits a man next to the shooter, falling to `hit_far`
-    /// at the edge of the range.
+    /// at the edge of the range. A dynamiter's is the chance his stick lands on
+    /// the spot, not up to `tnt.scatter` off it.
     pub hit_near: f32,
     pub hit_far: f32,
     /// Money to recruit a squad (M2).
@@ -101,6 +113,7 @@ pub struct SquadsTuning {
     pub spacing: f32,
     pub pistolero: KindTuning,
     pub rifleman: KindTuning,
+    pub dynamiter: KindTuning,
 }
 
 impl SquadsTuning {
@@ -108,6 +121,7 @@ impl SquadsTuning {
         match kind {
             Kind::Pistolero => &self.pistolero,
             Kind::Rifleman => &self.rifleman,
+            Kind::Dynamiter => &self.dynamiter,
         }
     }
 }
@@ -135,14 +149,19 @@ pub enum Order {
     Attack { squad: u32 },
     /// Walk into range of that team's fort and fire at it until it falls.
     Siege { fort: Team },
+    /// Dynamiters only: walk into range of the spot and throw at it, `left`
+    /// sticks more, one a man when it was given.
+    Throw { at: Vec2, left: u32 },
 }
 
 /// What a squad fires at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "at", rename_all = "snake_case")]
 pub enum Target {
     Squad { id: u32 },
     Fort { team: Team },
+    /// A spot of ground a throw order named.
+    Spot { pos: Vec2 },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -305,6 +324,21 @@ pub fn step(squads: &mut [Squad], terrain: &Terrain, tuning: &SquadsTuning) {
                     // the path to it lasts.
                     break Some(squad.path_goal.unwrap_or_else(|| fort.approach(squad.pos)));
                 }
+                Some(Order::Throw { at, left }) => {
+                    let at = *at;
+                    if *left == 0 {
+                        squad.orders.remove(0);
+                        squad.path.clear();
+                        squad.path_goal = None;
+                        continue;
+                    }
+                    if squad.pos.distance(at) <= kt.range * 0.85 {
+                        squad.path.clear();
+                        squad.path_goal = None;
+                        break None;
+                    }
+                    break Some(at);
+                }
             }
         };
         if let Some(dest) = dest {
@@ -396,7 +430,7 @@ pub fn draw(d: &mut DrawList, squads: &[Squad], selected: &[u32], tuning: &Squad
             .frame(frame(man))
             .flip_x(man.facing_left)
             .tag(team_tag(squad.team), squad.id);
-        if man.aim > 9 {
+        if man.aim > 9 && !squad.kind.throws() {
             // The muzzle flash, at the gun's end.
             let x = if man.facing_left { man.pos.x - 6.0 } else { man.pos.x + 5.0 };
             d.rect(Rect::new(x.floor(), man.pos.y.floor() - 6.0, 2.0, 1.0), Color::hex(0xffa040));

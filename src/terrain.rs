@@ -2,7 +2,7 @@
 //! the forts. Paths round the rocks, and the cover a man has from a shooter.
 //!
 //! Rocks are solid cells and never break. Fences and barrels are entities with
-//! hit points, which TNT breaks (M3); they do not stop anyone walking.
+//! hit points, which TNT breaks (`tnt`); they do not stop anyone walking.
 
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -75,6 +75,12 @@ impl Cover {
     pub fn broken(&self) -> bool {
         self.hp <= 0.0
     }
+
+    /// How far `p` is from its box.
+    pub fn distance_to(&self, p: Vec2) -> f32 {
+        let r = self.rect();
+        vec2(p.x.clamp(r.x, r.right()), p.y.clamp(r.y, r.bottom())).distance(p)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,6 +148,16 @@ impl Fort {
     /// How far `p` is from its walls.
     pub fn distance_to(&self, p: Vec2) -> f32 {
         self.nearest(p).distance(p)
+    }
+
+    /// `damage` off its hit points, held at 0. Whether this was the blow that
+    /// felled it.
+    pub fn hurt(&mut self, damage: f32) -> bool {
+        if self.hp <= 0.0 {
+            return false;
+        }
+        self.hp = (self.hp - damage).max(0.0);
+        self.hp <= 0.0
     }
 
     /// Where a squad from `p` goes to besiege it: a little out from the wall

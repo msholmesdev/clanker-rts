@@ -2,9 +2,14 @@
 //! dragged, and the orders the mouse gives. Only blue's squads are selected.
 //!
 //! Left click or drag a box to select, Shift to add. Right-click to move, or on
-//! an enemy squad or the enemy's fort to attack, Shift to queue. Ctrl and a digit keep the selection as a
-//! group, the digit alone selects it again, Shift and the digit add it. The
-//! minimap moves the view with the left button and orders a move with the right.
+//! an enemy squad or the enemy's fort to attack, Shift to queue: dynamiters
+//! attack by throwing. Ctrl and a digit keep the selection as a group, the
+//! digit alone selects it again, Shift and the digit add it. The minimap moves
+//! the view with the left button and orders a move with the right.
+//!
+//! The panel's Throw button aims a throw: the next left click in the view sends
+//! the selected dynamiters to throw at that spot, Shift to queue, and a right
+//! click puts the throw away.
 
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -12,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::hud::{Action, Button};
 use crate::squads::{Order, Squad, Team};
 use crate::terrain::Terrain;
+use crate::tnt;
 use crate::view::{self, ViewTuning};
 use crate::Event;
 
@@ -44,6 +50,8 @@ pub struct Control {
     /// Whether the left button went down on the minimap and is held.
     pub minimap_held: bool,
     pub marker: Option<Marker>,
+    /// Whether a throw is being aimed: the next left click in the view is it.
+    pub aiming: bool,
 }
 
 impl Control {
@@ -56,6 +64,7 @@ impl Control {
             drag: None,
             minimap_held: false,
             marker: None,
+            aiming: false,
         }
     }
 
@@ -118,7 +127,12 @@ pub fn step(
     if pressed.mouse_left
         && let Some(p) = pointer
     {
-        if let Some(at) = world {
+        if let Some(at) = world
+            && control.aiming
+        {
+            control.aiming = false;
+            throw(control, squads, at, input.shift, tick, events);
+        } else if let Some(at) = world {
             control.drag = Some(at);
         } else if let Some(at) = view::minimap_to_world(p) {
             control.minimap_held = true;
@@ -144,8 +158,11 @@ pub fn step(
         }
     }
 
-    // The right button: an order, in the view or on the minimap.
-    if pressed.mouse_right
+    // The right button: an order, in the view or on the minimap, or the throw
+    // being aimed put away.
+    if pressed.mouse_right && control.aiming {
+        control.aiming = false;
+    } else if pressed.mouse_right
         && let Some(p) = pointer
     {
         let at = world.or_else(|| view::minimap_to_world(p));
@@ -245,8 +262,29 @@ fn order(
     events.push(Event::Ordered { squads: chosen.len() as u32, attack });
 }
 
-/// The Stop button: the selected squads drop their orders.
-pub fn stop(control: &Control, squads: &mut [Squad]) {
+/// The selected dynamiters sent to throw at `at`, each man once.
+fn throw(control: &mut Control, squads: &mut [Squad], at: Vec2, queue: bool, tick: u32, events: &mut Vec<Event>) {
+    let mut n = 0;
+    for squad in squads.iter_mut().filter(|squad| squad.kind.throws() && control.selected.contains(&squad.id)) {
+        let left = squad.men.len() as u32;
+        squad.order(Order::Throw { at, left }, queue);
+        n += 1;
+    }
+    if n > 0 {
+        control.marker = Some(Marker { pos: at, attack: true, until: tick + MARKER_FOR });
+        events.push(Event::Ordered { squads: n, attack: true });
+    }
+}
+
+/// Whether a dynamiter squad is selected, so a throw can be aimed.
+pub fn can_throw(control: &Control, squads: &[Squad]) -> bool {
+    squads.iter().any(|squad| squad.kind.throws() && control.selected.contains(&squad.id))
+}
+
+/// The Stop button: the selected squads drop their orders, and a throw being
+/// aimed is put away.
+pub fn stop(control: &mut Control, squads: &mut [Squad]) {
+    control.aiming = false;
     for squad in squads.iter_mut().filter(|squad| control.selected.contains(&squad.id)) {
         squad.stop();
     }
@@ -259,10 +297,19 @@ pub fn prune(control: &mut Control, squads: &[Squad]) {
     for group in &mut control.groups {
         group.retain(alive);
     }
+    if !can_throw(control, squads) {
+        control.aiming = false;
+    }
 }
 
-/// The box being dragged and the spot of the last order, in the world.
-pub fn draw_world(d: &mut DrawList, control: &Control, tick: u32) {
+/// The box being dragged, the reach of a throw being aimed, and the spot of the
+/// last order, in the world.
+pub fn draw_world(d: &mut DrawList, control: &Control, tick: u32, blast_radius: f32) {
+    if control.aiming
+        && let Some(at) = control.pointer_world()
+    {
+        tnt::draw_reach(d, at, blast_radius, tick);
+    }
     if let (Some(start), Some(end)) = (control.drag, control.pointer_world()) {
         let rect = Rect::new(
             start.x.min(end.x).floor(),

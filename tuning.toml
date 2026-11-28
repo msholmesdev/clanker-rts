@@ -1,7 +1,8 @@
 # The numbers of the game, a table a system. `cargo sim run --set squads.rifleman.range=120`
 # changes one for one run, and `cargo play` applies an edit when it is saved.
 
-# `title`, or a start of src/scenarios.rs: match, skirmish, cover, path, crowd, claim, siege.
+# `title`, or a start of src/scenarios.rs: match, skirmish, cover, path, crowd, claim, siege,
+# dynamite.
 start = "title"
 
 [view]
@@ -33,6 +34,17 @@ hit_near = 0.7
 hit_far = 0.5
 cost = 120
 
+[squads.dynamiter]  # throws TNT, [tnt]: damage at the blast's middle, hit_near the
+men = 4             # chance a stick lands on the spot and not up to `scatter` off
+hp = 9.0
+speed = 30.0
+range = 75.0
+damage = 3.0
+reload = 300
+hit_near = 0.8
+hit_far = 0.4
+cost = 150
+
 [cover]
 reach = 10.0        # pixels from a man toward the shooter that cover counts
 rock = 0.6          # the share of damage each cuts
@@ -57,3 +69,14 @@ small_arms = 0.5    # the share of a hit's damage the logs take
 reach = 48.0        # pixels from the walls a squad stands to get men back
 mend_every = 180    # steps between men back
 man_share = 0.25    # a man back costs this share of his squad's cost
+
+[tnt]
+speed = 110.0       # pixels a second a stick flies
+arc = 0.3           # the top of its arc, a share of the throw's length
+fuse = 75           # steps from the throw to the blast, at least the flight
+radius = 20.0       # pixels from the middle a blast reaches
+edge = 0.3          # the share of the damage left at the radius
+scatter = 14.0      # pixels off the spot a stick that misses lands, at most
+cover = 7.0         # a blast's damage to fences and barrels, times a man's
+fort = 5.0          # and to a fort
+crater_for = 1200   # steps a crater stays

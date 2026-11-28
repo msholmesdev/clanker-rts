@@ -1,0 +1,27 @@
+# TNT: the stick in flight, and the crater a blast leaves, frame 1 as it fades.
+
+sprite tnt
+origin 2 1
+outline k
+tttt
+tttt
+
+sprite crater
+origin 7 4
+....RRRRRR....
+..RRWWWWWWRR..
+.RWWkkkkkkWWR.
+RWkkkkkkkkkkWR
+RWkkkkkkkkkkWR
+.RWWkkkkkkWWR.
+..RRWWWWWWRR..
+....RRRRRR....
+
+..............
+....R.RRR.R...
+..RWWWWWWWWR..
+.RWWWWWWWWWWR.
+.RWWWWWWWWWWR.
+..RWWWWWWWWR..
+....RR.RRR....
+..............

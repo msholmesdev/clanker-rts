@@ -2,10 +2,10 @@
 
 ## Status
 
-Written by session 2, 2026-11-28. Read this first, then the milestone in hand.
+Written by session 3, 2026-11-28. Read this first, then the milestone in hand.
 
-- Milestone in hand: **M3, dynamiters and TNT**. Nothing of it is built.
-- M1 and M2 are done: see "M1 as built" and "M2 as built" below for what each left and how it is checked.
+- Milestone in hand: **M4, wagons**. Nothing of it is built.
+- M1, M2 and M3 are done: see "M1 as built", "M2 as built" and "M3 as built" below for what each left and how it is checked.
 - Known wrong or thin: see "Open" at the end of each "as built".
 
 ## The game
@@ -30,6 +30,16 @@ Decided in session 2:
 - An idle squad fires at the enemy fort in its range when no enemy squad is in range. A siege order (right-click on the fort) fires at the fort before any squad, as an attack order does at its squad. Small arms do `small_arms` of their damage to a fort: TNT (M3) is meant to be what breaks forts.
 - The win or the loss holds `END_HOLD` steps before a click or `start` leaves it for the title, with a new match and the tuning kept.
 
+Decided in session 3:
+
+- Each dynamiter throws his own stick on his own reload, one man of a squad at a time: no other throws while one is in his throwing pose (`combat::THROW_POSE`), so a volley goes out over about a second and a half. Dynamiters carry no gun.
+- A blast hurts everything in its radius, both sides and both forts alike, by `damage × falloff(distance)`, the falloff linear from 1 at the middle to `tnt.edge` at the radius; fences and barrels take `tnt.cover` times that, forts `tnt.fort` times it. Cover does not cut a blast. A dynamiter's `hit_near`/`hit_far` is the chance his stick lands on the spot rather than up to `tnt.scatter` off it.
+- Idle dynamiters do not throw where a man of their own side stands within the radius (plus 4); an ordered throw or attack throws regardless, the player's call.
+- A throw order (`Order::Throw { at, left }`) is a stick from each man the squad had when it was given; then it is done. A right-click on an enemy is the attack order, and dynamiters attack by throwing at the squad's middle; on the fort, the siege, thrown just inside the wall facing them.
+- The Throw button toggles aiming; the next left click in the view is the spot (Shift queues), a right click or Stop puts it away, and losing the last selected dynamiter does too. Aiming shows a banner, a crosshair and the blast's reach at the pointer.
+- Combat is timed by `World.clock`, the steps of play, which stands still behind the title, the pause and the end, so a fuse waits out a pause. `tick` still runs everything else.
+- The panel: money at 258, recruit buttons from 300 a kind, 36 apart, Stop and Throw stacked at 412.
+
 ## Milestones
 
 Each ends with `cargo test` and `cargo lint` passing and its check.
@@ -46,7 +56,7 @@ The map with rocks, fences, barrels, forts and claims, desert ground, the view m
 - Forts have hit points, draw their damage, can be attacked by right-click; a destroyed fort ends the match: the win and the loss screens, each with a sound, and a click or `start` back to the title.
 - Check: tests of capture, contested capture, income, recruit, reinforce and a fort's fall; a route from the title to the win against a red side that stands still, kept in `scripts/routes/` (declare a goal `won`).
 
-### M3, dynamiters and TNT
+### M3, dynamiters and TNT — done
 
 - The dynamiter squad: its sprites, a throw at a spot with a fuse and an arc, a blast that hurts every man, wagon, fence, barrel and fort in its radius, falling off with distance, a crater for a while, bursts, and the `blast` sound. Fences and barrels break and stop giving cover.
 - The panel's Throw button and its key-free targeting: click the button, then left-click the spot; right-click on an enemy by a selected dynamiter squad throws at it. Idle dynamiters throw at enemies in range on their own.
@@ -78,7 +88,7 @@ Where things are:
 - `Claim` already has `owner: Option<Team>`, which the ring, the flag and the minimap draw; nothing sets it yet. `KindTuning::cost` is there and unused. `CoverTuning::fence_hp` and `barrel_hp` are there for M3; a cover's frame 1 is its broken look.
 - `sounds.toml` already has `blast`, `claim`, `recruit`, `win` and `loss`; `Game::sound` plays only the shots so far.
 - Panel buttons are `hud::buttons`, a list of `Button { rect, label, action, enabled }`, and `control::press` does each `Action`. Recruiting and the throw are new `Action`s there.
-- The map's places: blue's fort is cells 8-13 by 76-81 (middle 88,632), red's the twin (1512,328). Claims by the top-left of their 2�2: gold 99,59 (the middle), gold 28,58, water 58,28, depot 80,102, and red's twins. A ridge, cols 92-93 from row 16 to 50, has passes at rows 27-28 and 44-45; its twin is cols 106-107. `scripts/make_map.py` lists every rock.
+- The map's places: blue's fort is cells 8-13 by 76-81 (middle 88,632), red's the twin (1512,328). Claims by the top-left of their 2×2: gold 99,59 (the middle), gold 28,58, water 58,28, depot 80,102, and red's twins. A ridge, cols 92-93 from row 16 to 50, has passes at rows 27-28 and 44-45; its twin is cols 106-107. `scripts/make_map.py` lists every rock.
 - The starts: `match` (three squads a side outside each gate), `skirmish` (two a side at 568,728, the riflemen in range), `cover` (riflemen behind the fence at cells 44-49 of row 64 against riflemen in the open), `path` (a squad west of the ridge), `crowd` (six blue squads at 880,640).
 - Measured: a step of a match with six squads costs under 0.2 ms; under `sim check` about 3.7 ms, most of it the 24 KB map serialized each step. A whole match of 36,000 steps under the checks is two minutes, so the M5 self-play test runs without them, as the guide says.
 
@@ -110,5 +120,25 @@ Open: known thin, none of it wrong by a test.
 - A siege order whose wall point cannot be reached would make a path again every step.
 - `paid` is two events every five seconds; a run's event list is mostly shots and pays.
 - The fires and the hit-point bar are plain rects; the damaged frames are the M6 art pass's to improve.
-- `AGENTS.md` is not UTF-8: its times sign is the single byte 0xD7. This file has one such byte too. Edit both as Latin-1 or fix them to UTF-8.
+- (Fixed in session 3: `AGENTS.md` and this file are UTF-8 now.)
 - The owner has not played M1 or M2 yet.
+
+## M3 as built
+
+Session 3, 2026-11-28. `cargo test` (53 tests) and `cargo lint` pass; `cargo sim check --set start=dynamite --frames 1200`, `cargo sim check --set start=match --frames 1800`, `cargo sim check --from scripts/routes/route_won.json`, and `cargo sim fuzz` of 60 runs over `dynamite` and 40 over `match` pass.
+
+Where things are:
+
+- `tnt.rs` holds `Tnt` (in `World.combat.tnt`: `sticks`, `craters`, `bursts`), `TntTuning` and its `falloff`, `throw` (a `Stick` with its flight, fuse and arc), `step` (the sticks that blow) and `blast`, which takes hit points off men, cover and forts and leaves the fallen to `combat`. Wagons (M4) go into `blast` beside the men, with a `tnt.wagon` share.
+- `combat::step` picks targets (`choose_target` now takes a `safe` radius), fires guns, calls `throw` for dynamiters, applies the shots, runs `tnt::step`, then takes the fallen away. `Fort::hurt` is the one way a fort loses hit points.
+- `[squads.dynamiter]` and `[tnt]` in `tuning.toml`. As tuned: a stick does 3 at the middle, a volley of four nearly kills a squad that stands still, a barrel breaks to one stick at its middle, a fence cell to two, and a squad of dynamiters breaks a fort about five times as fast as one of riflemen (`tests/tnt.rs` asserts three). Riflemen still beat dynamiters standing in the open in front of them.
+- Events: `thrown` (no sound), `blast` (sound `blast`, at -17 dB the loudest), `cover_broken`. The sprites: `dynamiter_blue` in `units.sprites` (a grey bowler, a sash of red sticks; frame 4 the throw, a lit stick over his head), `tnt` and `crater` in `tnt.sprites`, `cursor_throw` in `ui.sprites`.
+- The start `dynamite`: red riflemen behind the fence at row 64, blue dynamiters 62 north of them. The route `route_won.json` got the new tuning tables and its recruit clicks moved to the new button; it still wins at frame 5893.
+
+Open: known thin, none of it wrong by a test.
+
+- Dynamiters walk into rifle range to throw and die there: nothing makes them keep their distance, and they are not in the route or in red's hands yet. M5 and M6 judge whether they are worth their 150.
+- A blast's flash is three plain circles and its fire, smoke and dirt are bursts; no light. The crater is drawn under the claims' rings and over the ground only.
+- A stick in the air is not a target and nothing can dodge it but by walking; squads ordered to move get out, standing ones do not.
+- Squads still stack when ordered to one spot at different times.
+- The owner has not played M1, M2 or M3 yet.

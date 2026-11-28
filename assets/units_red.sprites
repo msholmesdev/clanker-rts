@@ -105,3 +105,59 @@ pose pass 2 7 body 2 4 head 2 0
 pose stride 2 7 body 2 5 head 2 1
 pose stand 2 7 aim 2 4 head_aim 2 0
 pose fallen 0 8
+
+sprite dynamiter_red
+origin 5 11
+shade topleft
+outline ramp k
+part head
+..ggg..
+.ggggg.
+..ssk..
+..sss..
+
+part body
+.xxxtt.
+xxxttxs
+.xttxxt
+
+part throw
+.xxxtt.
+xxxttx.
+.xttxx.
+
+part arm
+.f
+.t
+st
+s.
+
+part stand
+..ooo..
+..o.o..
+..o.o..
+.kk.kk.
+
+part stride
+..ooo..
+.oo.oo.
+.o...o.
+kk...kk
+
+part pass
+..ooo..
+...oo..
+...o...
+...kk..
+
+part fallen
+.g.........
+ggssxtxtook
+.g..xxxxook
+
+pose stand 2 7 body 2 4 head 2 0
+pose stride 2 7 body 2 5 head 2 1
+pose pass 2 7 body 2 4 head 2 0
+pose stride 2 7 body 2 5 head 2 1
+pose stand 2 7 throw 2 4 head 2 0 arm 8 1
+pose fallen 0 8

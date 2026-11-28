@@ -16,14 +16,16 @@ pub mod hud;
 pub mod scenarios;
 pub mod squads;
 pub mod terrain;
+pub mod tnt;
 pub mod view;
 
 use combat::Combat;
 use control::Control;
 use economy::{Economy, EconomyTuning, FortsTuning};
 use hud::Action;
-use squads::{Kind, Squad, SquadsTuning, Team};
+use squads::{Kind, Order, Squad, SquadsTuning, Team};
 use terrain::{CoverTuning, Terrain};
+use tnt::TntTuning;
 use view::ViewTuning;
 
 /// The numbers a person tunes while watching, a table a system.
@@ -38,6 +40,7 @@ pub struct Tuning {
     pub cover: CoverTuning,
     pub economy: EconomyTuning,
     pub forts: FortsTuning,
+    pub tnt: TntTuning,
 }
 
 impl Default for Tuning {
@@ -63,6 +66,12 @@ pub enum Event {
     Ordered { squads: u32, attack: bool },
     /// A man of the squad fired.
     Shot { squad: u32, kind: Kind },
+    /// A dynamiter of the squad threw a stick.
+    Thrown { squad: u32 },
+    /// A stick thrown by the team blew, at x, y.
+    Blast { team: Team, x: i32, y: i32 },
+    /// A blast broke the fence or barrel: it gives no cover now.
+    CoverBroken { cover: u32 },
     /// A man of the squad fell.
     ManDown { squad: u32 },
     /// The squad's last man fell.
@@ -102,6 +111,9 @@ pub struct World {
     pub tuning: Tuning,
     /// Steps since frame 0.
     pub tick: u32,
+    /// Steps of play: it stands still behind the title, the pause and the end,
+    /// so what combat times by it, such as a fuse, waits too.
+    pub clock: u32,
     pub screen: Screen,
     /// The tick the screen last changed on.
     pub screen_since: u32,
@@ -142,7 +154,8 @@ impl World {
     /// What a panel button does.
     fn act(&mut self, action: Action, events: &mut Vec<Event>) {
         match action {
-            Action::Stop => control::stop(&self.control, &mut self.squads),
+            Action::Stop => control::stop(&mut self.control, &mut self.squads),
+            Action::Throw => self.control.aiming = !self.control.aiming,
             Action::Recruit { kind } => {
                 economy::recruit(self, Team::Blue, kind, events);
             }
@@ -170,6 +183,7 @@ impl Game for World {
         AssetFile { name: "claims.sprites", bytes: include_bytes!("../assets/claims.sprites") },
         AssetFile { name: "terrain.sprites", bytes: include_bytes!("../assets/terrain.sprites") },
         AssetFile { name: "ui.sprites", bytes: include_bytes!("../assets/ui.sprites") },
+        AssetFile { name: "tnt.sprites", bytes: include_bytes!("../assets/tnt.sprites") },
         AssetFile { name: "minimap.sprites", bytes: include_bytes!("../assets/minimap.sprites") },
         AssetFile { name: "world.map", bytes: include_bytes!("../assets/world.map") },
         AssetFile { name: "sounds.toml", bytes: include_bytes!("../assets/sounds.toml") },
@@ -191,6 +205,7 @@ impl Game for World {
             rng: Rng::new(seed),
             tuning,
             tick: 0,
+            clock: 0,
             screen: Screen::Title,
             screen_since: 0,
             ids,
@@ -241,6 +256,7 @@ impl Game for World {
                 events.push(Event::Paused);
             }
             Screen::Play => {
+                self.clock += 1;
                 let buttons = hud::buttons(self);
                 let action = control::step(
                     &mut self.control,
@@ -262,7 +278,7 @@ impl Game for World {
                     &mut self.terrain,
                     &self.tuning,
                     &mut self.rng,
-                    self.tick,
+                    self.clock,
                     &mut self.combat,
                     events,
                 );
@@ -282,10 +298,12 @@ impl Game for World {
         d.camera(self.control.camera);
         self.terrain.draw(d, self.control.camera, self.tick, self.tuning.forts.hp);
         economy::draw_claims(d, &self.terrain, &self.tuning.economy, self.tick);
+        tnt::draw_craters(d, &self.combat.tnt, self.clock);
         combat::draw_fallen(d, &self.combat);
         squads::draw(d, &self.squads, &self.control.selected, &self.tuning.squads);
         combat::draw_tracers(d, &self.combat);
-        control::draw_world(d, &self.control, self.tick);
+        tnt::draw(d, &self.combat.tnt, self.clock);
+        control::draw_world(d, &self.control, self.tick, self.tuning.tnt.radius);
         d.camera(Vec2::ZERO);
         hud::draw(d, self);
     }
@@ -323,6 +341,40 @@ impl Game for World {
                     return Err(format!("man {i} of squad {} stands at {:?}, in rock or off the map", squad.id, man.pos));
                 }
             }
+        }
+        for cover in &self.terrain.cover {
+            let full = match cover.kind {
+                terrain::CoverKind::Barrel => self.tuning.cover.barrel_hp,
+                _ => self.tuning.cover.fence_hp,
+            };
+            if !(0.0..=full).contains(&cover.hp) {
+                return Err(format!("cover {} has {} hit points, out of [0, {full}]", cover.id, cover.hp));
+            }
+        }
+        // Timed by the clock of play.
+        let tnt = &self.combat.tnt;
+        let now = self.clock;
+        if let Some(stick) = tnt.sticks.iter().find(|stick| stick.blows <= now || stick.lands > stick.blows) {
+            return Err(format!(
+                "a stick of squad {} lands on {} and blows on {}, at clock {now}",
+                stick.squad, stick.lands, stick.blows
+            ));
+        }
+        if tnt.bursts.iter().any(|burst| burst.finished(now)) {
+            return Err("a finished burst is still in the state".into());
+        }
+        if let Some(crater) = tnt.craters.iter().find(|crater| crater.until <= now) {
+            return Err(format!("the crater at {:?} was gone on clock {}, still there on {now}", crater.pos, crater.until));
+        }
+        for squad in self.squads.iter().filter(|squad| !squad.kind.throws()) {
+            if squad.orders.iter().any(|order| matches!(order, Order::Throw { .. })) {
+                return Err(format!("squad {} of {:?} has a throw order", squad.id, squad.kind));
+            }
+        }
+        if self.control.aiming
+            && !self.control.selected.iter().any(|id| self.squad(*id).is_some_and(|squad| squad.kind.throws()))
+        {
+            return Err("a throw is being aimed with no dynamiters selected".into());
         }
         for claim in &self.terrain.claims {
             if claim.progress > self.tuning.economy.take_steps {
@@ -364,6 +416,7 @@ impl Game for World {
         match event {
             Event::Shot { kind: Kind::Pistolero, .. } => Some("pistol"),
             Event::Shot { kind: Kind::Rifleman, .. } => Some("rifle"),
+            Event::Blast { .. } => Some("blast"),
             Event::ClaimTaken { .. } => Some("claim"),
             // Red's recruits are out of the player's sight.
             Event::Recruited { team: Team::Blue, .. } => Some("recruit"),
