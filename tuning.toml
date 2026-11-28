@@ -12,6 +12,9 @@ edge_speed = 300.0
 [squads]
 spacing = 7.0       # pixels between the men of a formation
 wagon_turn = 3.0    # radians a second a wagon turns
+leash = 80.0        # pixels past its range from its post a fighting squad chases
+alarm = 120         # steps a squad stays alarmed after a shot or a stick at it
+alert_every = 300   # steps at least between two of a side's under-fire alerts
 
 [squads.pistolero]
 men = 5
@@ -131,3 +134,4 @@ attack_ratio = 1.4  # it attacks when free squads are worth this times the enemy
 attack_at = 700.0   # and this much money's worth
 retreat = 0.5       # it calls the attack off below this times the enemy's army
 engage = 90.0       # pixels within which an attacker turns on an enemy squad
+flee_below = 0.5    # a squad worth less than this of its cost retreats when shot at

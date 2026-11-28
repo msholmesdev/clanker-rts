@@ -48,7 +48,7 @@ fn an_order_into_rock_goes_to_the_nearest_open_ground() {
 #[test]
 fn men_stand_in_their_places_once_the_squad_stops() {
     let mut world = common::world("crowd");
-    world.squads[0].order(Order::Move { to: vec2(700.0, 560.0) }, false);
+    world.squads[0].order(Order::Move { to: vec2(568.0, 728.0) }, false);
     run_until(&mut world, 900, |w| w.squads[0].orders.is_empty());
     common::steps(&mut world, Input::NONE, 60);
     let squad = &world.squads[0];
@@ -117,4 +117,51 @@ fn every_man_and_wagon_casts_a_shadow_under_his_sprite() {
         let first_sprite = (0..commands.len()).find(|i| tag(&commands[*i], team)).expect("the squad is drawn");
         assert!(shadows.iter().all(|i| *i < first_sprite), "squad {}'s shadow is over its men", squad.id);
     }
+}
+
+/// Walks a fresh pistolero squad from `from` to `to` in the skirmish, under the
+/// per-step checks: the waypoints it took, and whether it got there.
+fn walk(from: Vec2, to: Vec2) -> (Vec<Vec2>, bool) {
+    let mut world = common::world("skirmish");
+    world.squads.clear();
+    let from = world.terrain.nearest_open(from);
+    let to = world.terrain.nearest_open(to);
+    let id = world.spawn(Team::Blue, rts::squads::Kind::Pistolero, from);
+    let path = world.terrain.path(from, to);
+    world.squads[0].order(Order::Move { to }, false);
+    run_until(&mut world, 1200, |w| w.squads[0].orders.is_empty());
+    (path, world.squad(id).unwrap().pos.distance(to) < 1.0)
+}
+
+#[test]
+fn squads_walk_round_the_claims_buildings_not_through_them() {
+    let world = common::world("skirmish");
+    for claim in &world.terrain.claims {
+        assert!(world.terrain.open(claim.pos), "the middle of claim {} is open", claim.id);
+        assert!(!world.terrain.open(claim.pos + vec2(0.0, -12.0)), "the building of claim {} is solid", claim.id);
+    }
+    let claim = world.terrain.claims.iter().find(|claim| claim.pos.x < 400.0).unwrap();
+    let (path, there) = walk(claim.pos + vec2(0.0, -40.0), claim.pos + vec2(0.0, 30.0));
+    assert!(there && path.len() >= 2, "round the building: {path:?}");
+}
+
+#[test]
+fn trees_and_saguaros_are_solid_and_squads_walk_round_them() {
+    let world = common::world("skirmish");
+    let map = &world.terrain.map;
+    let plants: Vec<Vec2> = map
+        .cells_in(Rect::new(0.0, 0.0, 1600.0, 960.0))
+        .into_iter()
+        .filter(|(_, kind)| matches!(*kind, "tree" | "saguaro"))
+        .map(|(cell, _)| map.cell_rect(cell).center())
+        .collect();
+    assert!(plants.len() > 10, "{} plants", plants.len());
+    assert!(plants.iter().all(|p| !world.terrain.open(*p)));
+    // One with open ground either side of it.
+    let plant = *plants
+        .iter()
+        .find(|p| (-3..=3).all(|i| i == 0 || world.terrain.open(**p + vec2(i as f32 * 8.0, 0.0))))
+        .expect("a plant in the open");
+    let (path, there) = walk(plant + vec2(-24.0, 0.0), plant + vec2(24.0, 0.0));
+    assert!(there && path.len() >= 2, "round the plant: {path:?}");
 }

@@ -37,7 +37,7 @@ fn a_besieging_squad_walks_into_range_of_the_fort_and_fires_on_it() {
     let blue = ids(&world, Team::Blue)[0];
     let fort = world.terrain.fort(Team::Red).clone();
     // From 160 north of the fort, out of range.
-    let start = fort.pos + vec2(30.0, -160.0);
+    let start = fort.pos + vec2(10.0, -160.0);
     let squad = world.squads.iter_mut().find(|squad| squad.id == blue).unwrap();
     for man in &mut squad.men {
         man.pos += start - squad.pos;

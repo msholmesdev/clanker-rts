@@ -116,8 +116,23 @@ def blockhouse(c, cx, base, damage, rng, flag=False):
     for x in range(x0, x0 + 16):
         c.px(x, base - 1, "W")
     if damage == 3:
-        for _ in range(14):
-            c.px(rng.randrange(x0 - 2, x0 + 18), rng.randrange(base - 6, base), rng.choice("Wkho"))
+        # A mound of its charred logs, lit on the left of its top, and two
+        # posts standing out of it.
+        for x in range(x0 - 3, x0 + 19):
+            h = int(8 * (1 - ((x - cx) / 11) ** 2) + rng.random() * 2)
+            for y in range(base - h, base + 1):
+                if y == base - h:
+                    ch = "O" if x < cx else "o"
+                elif y == base - h + 1:
+                    ch = rng.choice("oh")
+                else:
+                    ch = rng.choice("WWhH")
+                c.px(x, y, ch)
+        for x in (x0 + 1, x0 + 11):
+            tall = rng.randrange(11, 15)
+            for y in range(base - tall, base - 2):
+                c.px(x, y, "o")
+                c.px(x + 1, y, "H" if y == base - tall else "W")
         return
     # The gun slit.
     for x in range(cx - 2, cx + 2):
@@ -156,12 +171,25 @@ def barracks(c, damage, rng):
     """The house in the yard, its roof the team's color."""
     x0, x1, base = 21, 51, 46
     if damage == 3:
-        for x in range(x0 + 1, x1 - 1):
-            for y in range(base - 4, base):
-                c.px(x, y, rng.choice("kkWWh."))
-        for x in (x0 + 1, x0 + 10, x1 - 11, x1 - 2):
-            for y in range(base - 9, base):
-                c.px(x, y, "W" if rng.random() < 0.8 else "k")
+        # Its floor in ash, the roof fallen in aslant, half burnt through, and
+        # the posts of its front standing.
+        for x in range(x0, x1):
+            for y in range(base - 12, base):
+                c.px(x, y, rng.choice("WWHh"))
+        for x in range(x0 + 3, x1 - 2):
+            t = (x - x0) / (x1 - x0)
+            top = round(base - 13 + 6 * t)
+            for y in range(top, top + 6):
+                if rng.random() < 0.18 + 0.5 * t:
+                    continue
+                c.px(x, y, "P" if y == top else "b" if (x - y) % 4 else "B")
+        for x in range(x0, x1):
+            c.px(x, base, "H")
+        for x in (x0 + 1, x0 + 11, x1 - 10, x1 - 2):
+            tall = rng.randrange(8, 13)
+            for y in range(base - tall, base):
+                c.px(x, y, "o")
+                c.px(x + 1, y, "H" if y == base - tall else "W")
         return
     # The front wall, planks, with its door and two windows.
     for y in range(base - 8, base):
@@ -207,6 +235,40 @@ def barracks(c, damage, rng):
             c.px(x, y, rng.choice("kW"))
             if damage == 2:
                 c.px(x + 1, y, "k")
+
+
+def scorch(c, rng):
+    """The ruin's yard blackened: patches of ash, ragged at their edges."""
+    for cx, cy, rx, ry in ((30, 40, 7, 4), (45, 52, 6, 4), (24, 60, 5, 3), (40, 64, 7, 3), (52, 36, 4, 3)):
+        for y in range(cy - ry, cy + ry + 1):
+            for x in range(cx - rx, cx + rx + 1):
+                d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
+                if d < 0.5 or d < 1.0 and rng.random() < 0.55:
+                    c.px(x, y, "H" if d < 0.3 and rng.random() < 0.6 else "W")
+
+
+def log(c, a, b):
+    """A fallen beam from a to b, three pixels thick, lit on top, its ends burnt."""
+    n = max(abs(b[0] - a[0]), abs(b[1] - a[1]))
+    for i in range(n + 1):
+        x = round(a[0] + (b[0] - a[0]) * i / n)
+        y = round(a[1] + (b[1] - a[1]) * i / n)
+        end = i < 2 or i > n - 2
+        for dy, ch in enumerate("OoW"):
+            c.px(x, y + dy, "H" if end and dy < 2 else ch)
+
+
+def debris(c, rng):
+    """What fell in the ruin: beams across the yard, planks and burnt barrels."""
+    for a, b in (((23, 53), (37, 60)), ((43, 29), (55, 38)), ((28, 36), (41, 33)),
+                 ((16, 62), (27, 57)), ((47, 59), (55, 51)), ((33, 64), (45, 66))):
+        log(c, a, b)
+    for bx, by in ((18, 52), (50, 56)):
+        for y in range(3):
+            for x in range(4):
+                c.px(bx + x, by + y, "H" if (x + y) % 3 == 0 else "W")
+        c.px(bx + 1, by - 1, "G")
+        c.px(bx + 2, by - 1, "G")
 
 
 def props(c, damage, rng):
@@ -257,6 +319,8 @@ def fort(damage):
     rng = random.Random(40 + damage)
     c = Canvas(FW, FH)
     yard(c, rng)
+    if damage == 3:
+        scorch(c, rng)
     # How broken each wall's stakes are: an index to a stump's height.
     share = [0.0, 0.18, 0.45, 1.0][damage]
 
@@ -268,6 +332,8 @@ def fort(damage):
     blockhouse(c, FX1, FY0 + 8, [0, 1, 2, 3][damage], rng, flag=True)
     barracks(c, damage, rng)
     props(c, damage, rng)
+    if damage == 3:
+        debris(c, rng)
     side_wall(c, FX0, FY0 + 3, FY1 - 11, damage == 3, rng)
     side_wall(c, FX1 - 4, FY0 + 3, FY1 - 11, damage == 3, rng)
     gate(c, damage, rng)

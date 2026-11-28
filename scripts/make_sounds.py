@@ -27,6 +27,7 @@ ENERGY = {
     "recruit": -25.0,
     "win": -16.0,
     "loss": -18.0,
+    "ricochet": -30.0,
 }
 
 
@@ -196,6 +197,20 @@ def make(name, rng):
         church = [(0.5, 0.6, 2.2), (1.0, 1.0, 1.6), (1.19, 0.5, 1.2), (1.5, 0.35, 1.0), (2.0, 0.3, 0.7), (2.74, 0.15, 0.5)]
         out = bell(2.2, 196, church)
         return mix(out, bell(2.2, 196, church), 1.1, 0.8)
+    if name == "ricochet":
+        # A far shot and the whine of its ball off a rock: one of ours is under fire.
+        n = int(0.6 * RATE)
+        whine = []
+        phase = 0.0
+        for i in range(n):
+            t = i / RATE
+            f = 1100 + 1900 * math.exp(-t / 0.18) + 40 * math.sin(2 * math.pi * 23 * t)
+            phase += 2 * math.pi * f / RATE
+            level = min(1.0, t / 0.004) * math.exp(-t / 0.16)
+            whine.append((math.sin(phase) + 0.25 * math.sin(2 * phase)) * level)
+        crack = env_exp(biquad(noise(0.03, rng), "high", 2000), 0.005)
+        out = mix(mix(silence(0.7), crack, 0.0, 0.5), whine, 0.012, 0.6)
+        return echo(out, [(0.21, 0.22, 1400), (0.47, 0.1, 900)])
     raise ValueError(name)
 
 

@@ -163,6 +163,12 @@ pub struct SquadsTuning {
     pub spacing: f32,
     /// Radians a second a wagon turns.
     pub wagon_turn: f32,
+    /// Pixels past its range from its post a fighting squad goes after an enemy.
+    pub leash: f32,
+    /// Steps a squad stays alarmed after a shot or a stick at it.
+    pub alarm: u32,
+    /// Steps at least between two alerts of a side that a squad is under fire.
+    pub alert_every: u32,
     pub pistolero: KindTuning,
     pub rifleman: KindTuning,
     pub dynamiter: KindTuning,

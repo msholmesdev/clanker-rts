@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::control;
 use crate::economy;
 use crate::squads::{Kind, Order, Squad, Target, Team};
+use crate::stances::Stance;
 use crate::view::{self, MINIMAP, MINIMAP_SCALE, SCREEN_H, SCREEN_W, VIEW_H};
 use crate::{Screen, World};
 
@@ -32,6 +33,8 @@ pub enum Action {
     /// Aims a throw of the selected dynamiters, or puts it away: the next left
     /// click in the view is the spot.
     Throw,
+    /// Turns the selected squads to the next stance.
+    Stance,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -53,16 +56,20 @@ impl Button {
 /// Where the money is written on the panel.
 const MONEY_X: f32 = 218.0;
 /// The left of the recruit buttons, their width and the step from one to the
-/// next, and the left and width of Stop and Throw.
+/// next, and the left and width of Stop, Throw and the stance, stacked
+/// `ORDERS_STEP` apart, each `ORDERS_H` tall.
 const RECRUIT_X: f32 = 262.0;
 const RECRUIT_W: f32 = 30.0;
 const RECRUIT_STEP: f32 = 32.0;
 const ORDERS_X: f32 = 424.0;
 const ORDERS_W: f32 = 52.0;
+const ORDERS_STEP: f32 = 12.0;
+const ORDERS_H: f32 = 11.0;
 
 /// The buttons on the panel now: a recruit button a kind, each with its cost,
-/// in dollars though too narrow for the sign, and greyed when blue is short of it, then Stop and Throw, greyed with no
-/// squad or no dynamiters selected.
+/// in dollars though too narrow for the sign, and greyed when blue is short of
+/// it, then Stop, Throw and the stance, greyed with no squad or no dynamiters
+/// selected. The stance's label is the first selected squad's stance.
 pub fn buttons(world: &World) -> Vec<Button> {
     let money = world.economy.money(Team::Blue);
     let mut list: Vec<Button> = Kind::ALL
@@ -79,20 +86,21 @@ pub fn buttons(world: &World) -> Vec<Button> {
             }
         })
         .collect();
-    list.push(Button {
-        rect: Rect::new(ORDERS_X, VIEW_H + 4.0, ORDERS_W, 15.0),
-        label: "STOP".into(),
-        icon: None,
-        action: Action::Stop,
-        enabled: !world.control.selected.is_empty(),
-    });
-    list.push(Button {
-        rect: Rect::new(ORDERS_X, VIEW_H + 21.0, ORDERS_W, 15.0),
-        label: "THROW".into(),
-        icon: None,
-        action: Action::Throw,
-        enabled: control::can_throw(&world.control, &world.squads),
-    });
+    let stance = control::stance(&world.control, &world.squads);
+    let orders = [
+        ("STOP", Action::Stop, !world.control.selected.is_empty()),
+        ("THROW", Action::Throw, control::can_throw(&world.control, &world.squads)),
+        (stance.map_or("STANCE", Stance::label), Action::Stance, stance.is_some()),
+    ];
+    for (i, (label, action, enabled)) in orders.into_iter().enumerate() {
+        list.push(Button {
+            rect: Rect::new(ORDERS_X, VIEW_H + 3.0 + i as f32 * ORDERS_STEP, ORDERS_W, ORDERS_H),
+            label: label.into(),
+            icon: None,
+            action,
+            enabled,
+        });
+    }
     list
 }
 
@@ -159,12 +167,13 @@ fn centered(d: &mut DrawList, y: f32, text: &str, color: Color) {
 
 /// Every control, as the title lists it: what to press, then what it does.
 /// Each fits the title's two columns, `CONTROL_W` and the rest of the box.
-pub const CONTROLS: [(&str, &str); 9] = [
+pub const CONTROLS: [(&str, &str); 10] = [
     ("Left click, drag", "select squads; Shift adds"),
     ("Right click", "move there; on red: attack"),
     ("Shift+right", "queue it after the last order"),
     ("Panel buttons", "recruit at your fort's gate"),
     ("THROW, click", "dynamiters blast the spot"),
+    ("STANCE", "idle squads hold, fight or flee"),
     ("Minimap", "click: look; right click: send"),
     ("Ctrl+digit", "keep a group; digit: select it"),
     ("Arrows, WASD", "look about, or point at an edge"),
@@ -231,7 +240,7 @@ fn draw_panel(d: &mut DrawList, world: &World) {
                 d.text(vec2(x, r.y + 21.0), button.label.as_str(), label).tag("hud", 0);
             }
             None => {
-                d.text(vec2(x, r.y + 3.0), button.label.as_str(), label).tag("hud", 0);
+                d.text(vec2(x, r.y + 2.0), button.label.as_str(), label).tag("hud", 0);
             }
         }
     }
@@ -264,6 +273,17 @@ fn draw_minimap(d: &mut DrawList, world: &World) {
         let p = view::world_to_minimap(squad.pos);
         let color = if world.control.selected.contains(&squad.id) { Color::hex(0xe8f070) } else { squad.team.color() };
         d.rect(Rect::new(p.x.floor(), p.y.floor(), 1.0, 1.0), color).tag("hud", 0);
+    }
+    // Where blue's squads came under fire: a ring closing in, blinking.
+    for ping in world.combat.pings.iter().filter(|ping| ping.team == Team::Blue) {
+        let age = world.clock.saturating_sub(ping.start);
+        if age % 20 >= 14 {
+            continue;
+        }
+        let p = view::world_to_minimap(ping.pos);
+        let r = (6.0 - (age % 40) as f32 / 10.0).floor();
+        let ring = Rect::new(p.x.floor() - r, p.y.floor() - r, 2.0 * r + 1.0, 2.0 * r + 1.0);
+        d.rect_outline(ring, Color::hex(0xffa040)).tag("ping", 0);
     }
     let c = view::world_to_minimap(world.control.camera);
     let frame = Rect::new(c.x.floor(), c.y.floor(), (SCREEN_W / MINIMAP_SCALE).round(), (VIEW_H / MINIMAP_SCALE).round());
@@ -299,8 +319,13 @@ fn draw_selection(d: &mut DrawList, world: &World) {
                 (Some(Order::Attack { .. }), None) => "closing in",
                 (Some(Order::Siege { .. }), None) => "to the fort",
                 (Some(Order::Move { .. }), None) => "riding",
+                (None, None) if squad.falling_back => "falling back",
+                (None, None) if squad.moving && squad.path_goal.is_none() => "keeping off",
+                (None, None) if squad.moving && squad.path_goal == squad.post => "to its post",
+                (None, None) if squad.moving => "giving chase",
                 (None, None) if squad.mend > 0 => "mustering men",
                 (None, None) if taking(world, squad) => "taking claim",
+                (None, None) if squad.stance == Stance::Fight => "on guard",
                 (None, None) => "holding",
             };
             d.text(vec2(x, y + 22.0), what, DIM).tag("hud", 0);

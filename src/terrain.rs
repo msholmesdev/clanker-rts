@@ -475,19 +475,28 @@ fn draw_fort(d: &mut DrawList, fort: &Fort, tick: u32, full: f32) {
         .blend(Blend::Multiply)
         .tag("shadow", id);
     d.sprite(sprite, fort.pos).frame(frame).flip_x(flip).tag("fort", id);
-    // Fires, more as it breaks, flickering, and their smoke rising.
+    // Fires, more as it breaks, flickering, and their smoke rising; the ruin
+    // smoulders, a few embers under smoke from every spot, higher and slower.
     let fires = [0, 2, 4, 3][frame as usize];
-    for (i, (x, y)) in FIRES.iter().take(fires).enumerate() {
+    let smokes = [0, 2, 4, 5][frame as usize];
+    for (i, (x, y)) in FIRES.iter().take(smokes).enumerate() {
         let x = if flip { -x } else { *x };
         let at = fort.pos + vec2(x, *y);
-        let flicker = ((tick / 5) as usize + i) % 3;
-        let tall = [4.0, 5.0, 3.0][flicker];
-        d.rect(Rect::new(at.x.floor() - 1.0, at.y.floor() - tall, 3.0, tall), Color::hex(0xd03828)).tag("fire", id);
-        d.rect(Rect::new(at.x.floor(), at.y.floor() - tall + 1.0, 1.0, tall - 1.0), Color::hex(0xffa040)).tag("fire", id);
-        let rise = ((tick + i as u32 * 23) % 90) as f32;
-        let smoke = at + vec2(rise * 0.12, -4.0 - rise * 0.3);
-        let alpha = (160.0 * (1.0 - rise / 90.0)) as u8;
-        d.circle(smoke, 2.0 + rise / 30.0, Color::rgba(60, 56, 64, alpha)).tag("smoke", id);
+        if i < fires {
+            let flicker = ((tick / 5) as usize + i) % 3;
+            let tall = [4.0, 5.0, 3.0][flicker] - if frame == 3 { 2.0 } else { 0.0 };
+            d.rect(Rect::new(at.x.floor() - 1.0, at.y.floor() - tall, 3.0, tall), Color::hex(0xd03828)).tag("fire", id);
+            d.rect(Rect::new(at.x.floor(), at.y.floor() - tall + 1.0, 1.0, tall - 1.0), Color::hex(0xffa040))
+                .tag("fire", id);
+        }
+        let (life, puffs) = if frame == 3 { (180, 3) } else { (90, 1) };
+        for puff in 0..puffs {
+            let rise = ((tick + i as u32 * 23 + puff * life / puffs) % life) as f32;
+            let t = rise / life as f32;
+            let smoke = at + vec2(rise * 0.12, -4.0 - rise * 0.3);
+            let alpha = (150.0 * (1.0 - t)) as u8;
+            d.circle(smoke, 2.0 + 4.0 * t, Color::rgba(60, 56, 64, alpha)).tag("smoke", id);
+        }
     }
     // Its hit points, once it is hurt.
     if fort.hp > 0.0 && fort.hp < full {

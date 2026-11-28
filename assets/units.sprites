@@ -113,8 +113,8 @@ origin 5 11
 shade topleft
 outline ramp k
 part head
-..ggg..
-.ggggg.
+..HHH..
+.HHHHH.
 ..ssk..
 ..sss..
 
@@ -135,27 +135,27 @@ st
 s.
 
 part stand
-..ooo..
-..o.o..
-..o.o..
+..BBB..
+..B.B..
+..B.B..
 .kk.kk.
 
 part stride
-..ooo..
-.oo.oo.
-.o...o.
+..BBB..
+.BB.BB.
+.B...B.
 kk...kk
 
 part pass
-..ooo..
-...oo..
-...o...
+..BBB..
+...BB..
+...B...
 ...kk..
 
 part fallen
-.g.........
-ggssbtbtook
-.g..bbbbook
+.H.........
+HHssbtbtBBk
+.H..bbbbBBk
 
 pose stand 2 7 body 2 4 head 2 0
 pose stride 2 7 body 2 5 head 2 1

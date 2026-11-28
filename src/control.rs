@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::hud::{Action, Button};
 use crate::squads::{Order, Squad, Team};
+use crate::stances::Stance;
 use crate::terrain::Terrain;
 use crate::tnt;
 use crate::view::{self, ViewTuning};
@@ -287,6 +288,20 @@ pub fn stop(control: &mut Control, squads: &mut [Squad]) {
     control.aiming = false;
     for squad in squads.iter_mut().filter(|squad| control.selected.contains(&squad.id)) {
         squad.stop();
+    }
+}
+
+/// The stance of the selected squads, the first one's: none with none selected.
+pub fn stance(control: &Control, squads: &[Squad]) -> Option<Stance> {
+    control.selected.iter().find_map(|id| squads.iter().find(|squad| squad.id == *id)).map(|squad| squad.stance)
+}
+
+/// Turns the selected squads to the stance after the first one's.
+pub fn turn_stance(control: &Control, squads: &mut [Squad]) {
+    let Some(next) = stance(control, squads).map(Stance::next) else { return };
+    for squad in squads.iter_mut().filter(|squad| control.selected.contains(&squad.id)) {
+        squad.stance = next;
+        squad.falling_back = false;
     }
 }
 

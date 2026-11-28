@@ -9,7 +9,10 @@
 //!    enemy's army `attack_ratio` times, and are worth `attack_at`, they all go
 //!    for the enemy fort, turning on enemy squads they meet on the way. When
 //!    the attackers fall below `retreat` of the enemy, the attack is over.
-//! 4. Every other squad goes to the nearest claim the side does not hold.
+//! 4. Every other squad goes to the nearest claim the side does not hold,
+//!    but a squad short of men by its fort, which stays until it is whole.
+//! 5. Stances by job: defenders and attackers fight, the rest hold, and a
+//!    squad worth less than `flee_below` of its cost retreats when shot at.
 //!
 //! It gives its squads the orders a player gives (move, attack, siege) and
 //! recruits as a player does. It sees no more than a player would use: where
@@ -22,6 +25,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::economy;
 use crate::squads::{Kind, Order, Squad, Team};
+use crate::stances::Stance;
 use crate::{Event, World};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -46,6 +50,9 @@ pub struct AiTuning {
     pub retreat: f32,
     /// Pixels within which an attacker turns on an enemy squad.
     pub engage: f32,
+    /// A squad worth less than this share of its cost, not attacking or
+    /// defending, retreats when shot at.
+    pub flee_below: f32,
 }
 
 /// What a squad of the computer was set to do.
@@ -132,7 +139,10 @@ pub fn think(world: &mut World, team: Team, events: &mut Vec<Event>) {
     duties.retain(|duty| world.squad(duty.squad).is_some());
     let threats = threats(world, team);
     duties.retain(|duty| match duty.job {
-        Job::Claim { claim } => world.terrain.claims.iter().any(|c| c.id == claim && c.owner != Some(team)),
+        Job::Claim { claim } => {
+            world.terrain.claims.iter().any(|c| c.id == claim && c.owner != Some(team))
+                && world.squad(duty.squad).is_some_and(|squad| !mending(world, squad))
+        }
         Job::Defend { enemy } => threats.contains(&enemy),
         Job::Attack => true,
     });
@@ -202,8 +212,11 @@ pub fn think(world: &mut World, team: Team, events: &mut Vec<Event>) {
 
     // The rest go to the claims the side does not hold, the nearest with the
     // fewest of its squads sent there first.
-    let idle: Vec<u32> =
-        world.squads_of(team).filter(|squad| duties.iter().all(|duty| duty.squad != squad.id)).map(|squad| squad.id).collect();
+    let idle: Vec<u32> = world
+        .squads_of(team)
+        .filter(|squad| duties.iter().all(|duty| duty.squad != squad.id) && !mending(world, squad))
+        .map(|squad| squad.id)
+        .collect();
     for id in idle {
         let Some(pos) = world.squad(id).map(|squad| squad.pos) else { continue };
         let pick = world
@@ -257,7 +270,37 @@ pub fn think(world: &mut World, team: Team, events: &mut Vec<Event>) {
             squad.order(order, false);
         }
     }
+
+    // Stances by job.
+    let stances: Vec<(u32, Stance)> = world
+        .squads_of(team)
+        .map(|squad| {
+            let job = duties.iter().find(|duty| duty.squad == squad.id).map(|duty| duty.job);
+            let cost = world.tuning.squads.of(squad.kind).cost as f32;
+            let stance = match job {
+                Some(Job::Defend { .. } | Job::Attack) => Stance::Fight,
+                _ if worth(world, squad) < cost * world.tuning.ai.flee_below => Stance::Retreat,
+                _ => Stance::Hold,
+            };
+            (squad.id, stance)
+        })
+        .collect();
+    for (id, stance) in stances {
+        if let Some(squad) = world.squads.iter_mut().find(|squad| squad.id == id) {
+            squad.stance = stance;
+        }
+    }
     world.ai.sides[i].duties = duties;
+}
+
+/// Whether a squad of men stands short of them by its standing fort, where
+/// they come back: a wagon is never mended.
+pub fn mending(world: &World, squad: &Squad) -> bool {
+    let fort = world.terrain.fort(squad.team);
+    !squad.kind.wagon()
+        && (squad.men.len() as u32) < world.tuning.squads.of(squad.kind).men
+        && fort.hp > 0.0
+        && fort.distance_to(squad.pos) <= world.tuning.forts.reach
 }
 
 /// Recruits the next kind of the plan when the side has the money for it.

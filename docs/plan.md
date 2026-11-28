@@ -2,9 +2,10 @@
 
 ## Status
 
-Written by session 7, 2026-11-28. Read this first, then the milestone in hand.
+Written by session 8, 2026-11-28. Read this first, then the milestone in hand.
 
-- Milestone in hand: **M6, finish**, done but for the owner: balance, the title's controls and the figures' shadows are built (see "M6 as built" at the end). What is left is what the owner finds by playing and listening, and the art left open below.
+- **M7, stances and solid ground**, is done (see "M7 as built" at the end). Next is **M8, buildings at the fort**, then M9, claim upgrades: the owner asked for both in session 8.
+- M6 is done but for the owner, who has not played or listened yet; what the owner finds comes before M8.
 - M1 to M5 are done: see "M1 as built" to "M5 as built" below for what each left and how it is checked.
 - Known wrong or thin: see "Open" at the end of each "as built".
 
@@ -67,6 +68,14 @@ Decided in session 7:
 - A wagon that fires on the move (the gun wagon), on an attack order, backs away from the squad it attacks when nearer than `squads::KITE` (0.7) of its range, straight away or aslant past rock, and fires as it goes. Slower squads cannot close on it; riflemen out-range it.
 - The blue bias of M5 was the sample: over seeds 1 to 20 self-play is 10 to 10 before the retune and 8 to 12 after.
 
+Decided in session 8, the owner leaving the art to the agent and asking for stances, "stay put" the default, and buildings:
+
+- A stance rules a squad only when its orders are done; orders always win. Hold is the default. Fight chases whoever last shot or threw at it (`Squad.attacker`, kept `squads.alarm` steps), or else the nearest enemy within `stances::SIGHT` of its range, while that enemy is within `squads.leash` plus its range of the squad's post, then walks back to the post. Retreat walks to `stances::home`, out of its gate, when shot at, and holds there, where men come back.
+- The panel's third order button, under Stop and Throw, turns the selected squads' stance Hold, Fight, Flee (Retreat) and back, and shows the first one's. The three buttons are 11 pixels tall, 12 apart. No key does it: the game reads only Shift, Ctrl and the digits.
+- The alert is `Event::UnderFire` when a squad not alarmed is shot or thrown at, at most every `squads.alert_every` steps a side, with a ping on the minimap for `combat::PING_FOR` steps and, for blue, the `ricochet` sound.
+- The computer: defenders and attackers fight, the rest hold, a squad worth less than `ai.flee_below` of its cost retreats; a squad of men short of them by its fort is given no claim until it is whole (`ai::mending`).
+- Trees, saguaros and the claims' buildings are solid cells of the map (`building`, two rows of cells behind each claim's 2x2, as wide as its walls). The fort stays 6x6; M8's buildings make the base bigger.
+
 ## Milestones
 
 Each ends with `cargo test` and `cargo lint` passing and its check.
@@ -103,6 +112,26 @@ The map with rocks, fences, barrels, forts and claims, desert ground, the view m
 ### M6, finish
 
 - Balance from the self-play numbers, the art and sound pass (`look` lines, `sim assets` numbers, energies), controls on the title screen, and anything the owner found.
+
+### M7, stances and solid ground
+
+- Each squad has a stance, what it does on its own when its orders are done: **hold** (the default: it fires at what is in range and never moves on its own), **fight** (shot at or neared, it goes for the enemy, up to a leash from the spot it held, then back to that spot; a gun wagon backs off as it fires) and **retreat** (shot at, it walks back to its fort, where it gets men back). Three panel buttons set it for the selected squads, and a selected squad shows its stance.
+- A squad shot at tells the player: the `under_fire` event, a ping on the minimap where it is, and a sound, not more often than every few seconds a side.
+- The computer sets stances by job: claim holders hold, defenders and attackers fight, a squad that has lost most of its worth retreats.
+- The claim buildings and the trees are solid, so squads walk round them. The far horse shows beside the near one, the fort's ruin has rubble, beams and smoke, and blue dynamiters read against the trail. The fort stays 6x6: the buildings of M8 make the fort bigger.
+- Check: a test a stance, of the leash and the return, of the alert and its pause, of the computer's stances, of paths round a claim building and a tree; the route still wins; the `look` line of the dynamiters on the trail.
+
+### M8, buildings at the fort
+
+- Each fort has a few lots beside it. Clicking your fort shows on the panel what can be built there, each with its cost; a building goes up over a few seconds, has hit points, is solid, and burns. Pistoleros come from the fort; the gunsmith unlocks riflemen, the powder house dynamiters (and blasts when it burns), the livery the gun wagon, the livery and the gunsmith together the Gatling; the saloon makes recruits cheaper or quicker and men come back quicker by the fort.
+- The computer builds by its plan. The balance tests and self-play take in what each building is worth.
+- Check: a test a building, of an unlock, of a building's fall; the route rewritten for the unlocks.
+
+### M9, claim upgrades
+
+- A claim its holder has held for a while can take one upgrade: the stamp mill (it pays more), the stockade (cover round the ring, and it must burn before the claim can be taken) or the hotel (the holder recruits there as at its gate). An upgrade burns when the claim is lost.
+- The computer upgrades its claims; self-play and the balance tests measure it.
+- Check: a test an upgrade, of the stockade holding off a capture, of recruiting at a hotel, of an upgrade lost with its claim.
 
 ## M1 as built
 
@@ -246,3 +275,21 @@ Open:
 - The `look` line still puts a squad of blue dynamiters on the trail at contrast 1.0: grey hats and brown on brown ground.
 - The computer's dynamiters still blast its own men, its attackers trickle in, it never pulls back to mend, and its plan was not retuned with the kinds. Nothing kites but the gun wagon, and only on an attack order; an idle one stands.
 - A squad fired on from beyond its range still does not answer (M1's open list), so a Gatling, now out-ranged by riflemen, stands under their fire unless ordered.
+
+## M7 as built
+
+Session 8, 2026-11-28. `cargo test` (86 tests, and the three ignored) and `cargo lint` pass; `cargo sim check` over `match` 1800 frames, `match` with `ai.blue` 3600, `wagons` 900 and the route, and `cargo sim fuzz` of 20 runs over `match` and 30 over `wagons` pass.
+
+- `src/stances.rs`: `Stance`, `idle` (a squad's step with no orders), `home`, `SIGHT`, `HOME`. `Squad` keeps `stance`, `post`, `alarm`, `attacker` and `falling_back`. `combat::alarm` marks a squad shot at, hit or missed, and `tnt::step` returns the squads of the other side each blast reached and who threw. `tests/stances.rs` has a test a stance, the leash and the return, the gun wagon keeping off, a stick's alarm, the alert's pause, the ping and the sound, and the button; `tests/ai.rs` the computer's stances and its mending.
+- The selected squad's line on the panel says "giving chase", "to its post", "keeping off", "falling back" or "on guard" as the stance has it. The title lists the STANCE button.
+- `scripts/make_sounds.py` writes `ricochet.wav`, a far crack and the whine of a ball, -30 dB; the other sounds are byte for byte as they were.
+- `scripts/make_map.py`: the `building` kind and the trees solid; the trails go round the buildings. Two tests moved their squads off a tree. The route had to run on: it wins at frame 6004 (5893 before), the paths round the trees being longer; its file now holds the new tuning fields.
+- Art: the far horse a hand higher, its back, neck and head over the near one's; the ruin of the fort has mounds of logs at the corners with posts standing, beams across the yard, ash, burnt barrels, the barracks' roof fallen in, in the team's color, and smoke from five spots, three puffs each, slower and higher; blue dynamiters wear a dark felt hat and dark blue trousers, and on the trail their contrast went from 1.06 to 1.43 (riflemen 1.79).
+- Self-play over seeds 1 to 20: blue 9, red 11, the median match 13424 frames (17169 in M6): the computer's squads fight back now. The step costs 0.03 to 0.05 ms on the mean, 5 to 6 ms at worst.
+
+Open:
+
+- The owner has not played or heard any of it, M6's or M7's.
+- A fighting squad fires only at what is in its range, the nearest, not always its attacker. A retreating squad does not fire as it goes, and stays by the fort until given an order.
+- The computer's dynamiters still blast its own men, and its plan was not retuned.
+- The ruin's smoke was seen only behind the loss banner; the claims' buildings were not looked at with squads walking round them.

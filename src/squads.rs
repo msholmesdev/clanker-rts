@@ -2,12 +2,14 @@
 //! squad's `pos` is its middle, which walks the path; each man walks to his
 //! place in the squad's formation about it. A wagon is a squad of one man, the
 //! wagon. The kinds are `kinds`'; firing is `combat`'s; a wagon's turning and
-//! its picture are `wagons`'.
+//! its picture are `wagons`'. What a squad does with no orders is its stance's,
+//! `stances`'.
 
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
 pub use crate::kinds::{Kind, KindTuning, SquadsTuning, Team};
+use crate::stances::{self, Idle, Seen, Stance};
 use crate::terrain::Terrain;
 use crate::wagons;
 
@@ -89,6 +91,21 @@ pub struct Squad {
     pub moving: bool,
     /// Steps it has stood short of men by its fort, toward the next man back.
     pub mend: u32,
+    /// What it does when its orders are done.
+    #[serde(default)]
+    pub stance: Stance,
+    /// Where it stood when its orders ran out, which a fighting squad comes
+    /// back to; none while it has orders.
+    #[serde(default)]
+    pub post: Option<Vec2>,
+    /// Steps left of its alarm since it was last shot or thrown at, and by whom.
+    #[serde(default)]
+    pub alarm: u32,
+    #[serde(default)]
+    pub attacker: Option<u32>,
+    /// A retreating squad on its way back to its fort.
+    #[serde(default)]
+    pub falling_back: bool,
 }
 
 impl Squad {
@@ -109,6 +126,11 @@ impl Squad {
             target: None,
             moving: false,
             mend: 0,
+            stance: Stance::Hold,
+            post: None,
+            alarm: 0,
+            attacker: None,
+            falling_back: false,
         }
     }
 
@@ -168,12 +190,18 @@ pub fn slot(i: usize, n: usize, spacing: f32) -> Vec2 {
 /// Each squad's step: drop finished orders, walk the order in hand, and bring
 /// the men to their places, a wagon turning the way it rolls.
 pub fn step(squads: &mut [Squad], terrain: &Terrain, tuning: &SquadsTuning) {
-    let others: Vec<(u32, Vec2)> = squads.iter().map(|squad| (squad.id, squad.pos)).collect();
-    let near: Vec<(u32, Vec<Vec2>)> =
-        squads.iter().map(|squad| (squad.id, squad.men.iter().map(|man| man.pos).collect())).collect();
+    let seen: Vec<Seen> = squads.iter().map(Seen::of).collect();
     for squad in squads.iter_mut() {
         let kt = tuning.of(squad.kind);
         squad.moving = false;
+        squad.alarm = squad.alarm.saturating_sub(1);
+        if squad.alarm == 0 {
+            squad.attacker = None;
+        }
+        if !squad.orders.is_empty() {
+            squad.post = None;
+            squad.falling_back = false;
+        }
         // The enemy man a wagon that fires on the move backs away from.
         let mut kite = None;
         // The order in hand, dropping those that are done.
@@ -191,16 +219,15 @@ pub fn step(squads: &mut [Squad], terrain: &Terrain, tuning: &SquadsTuning) {
                 }
                 Some(Order::Attack { squad: id }) => {
                     let id = *id;
-                    let Some((_, at)) = others.iter().find(|(other, _)| *other == id) else {
+                    let Some(foe) = seen.iter().find(|other| other.id == id) else {
                         squad.orders.remove(0);
                         squad.path.clear();
                         squad.path_goal = None;
                         continue;
                     };
-                    let men = near.iter().find(|(other, _)| *other == id).map(|(_, men)| men);
-                    let nearest = men.and_then(|men| {
-                        men.iter().copied().min_by(|a, b| a.distance(squad.pos).total_cmp(&b.distance(squad.pos)))
-                    });
+                    let at = foe.pos;
+                    let nearest =
+                        foe.men.iter().copied().min_by(|a, b| a.distance(squad.pos).total_cmp(&b.distance(squad.pos)));
                     let closest = nearest.map_or(f32::INFINITY, |m| m.distance(squad.pos));
                     if squad.kind.fires_moving() && closest < kt.range * KITE {
                         kite = nearest;
@@ -213,7 +240,7 @@ pub fn step(squads: &mut [Squad], terrain: &Terrain, tuning: &SquadsTuning) {
                         squad.path_goal = None;
                         break None;
                     }
-                    break Some(*at);
+                    break Some(at);
                 }
                 Some(Order::Siege { fort: team }) => {
                     let team = *team;
@@ -248,6 +275,18 @@ pub fn step(squads: &mut [Squad], terrain: &Terrain, tuning: &SquadsTuning) {
                     break Some(at);
                 }
             }
+        };
+        let dest = if squad.orders.is_empty() {
+            match stances::idle(squad, &seen, terrain, tuning) {
+                Idle::Stand => None,
+                Idle::Walk(to) => Some(to),
+                Idle::Kite(from) => {
+                    kite = Some(from);
+                    None
+                }
+            }
+        } else {
+            dest
         };
         if let Some(from) = kite {
             squad.moving = back_off(&mut squad.pos, from, kt.speed * DT, terrain);

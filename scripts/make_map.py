@@ -126,6 +126,16 @@ for kind, c, r in CLAIMS:
         barrels(c - 4, r - 2)
         barrels(c - 4, r - 1)
 
+# The claims' buildings stand at the back of their rings, and are solid: two
+# rows of cells behind the claim's 2x2, as wide as the building's walls. Every
+# claim's is behind it, so a twin's is not the cells' twin.
+FOOT = {"gold": range(-1, 3), "water": range(-1, 3), "depot": range(-2, 4)}
+for kind, c, r in CLAIMS:
+    for cc, rr in {(c, r), (W - 2 - c, H - 2 - r)}:
+        for dc in FOOT[kind]:
+            for dr in (-2, -1):
+                put(cc + dc, rr + dr, "B")
+
 # Loose cover in the open.
 fence_h(44, 64, 6)
 fence_v(68, 38, 5)
@@ -192,7 +202,7 @@ def search(start, goal):
                 nc, nr = c + dc, r + dr
                 if not (2 <= nc < W - 2 and 2 <= nr < H - 2):
                     continue
-                if grid[nr][nc] in "#FAZ":
+                if grid[nr][nc] in "#FAZB":
                     continue
                 step = (1.414 if dc and dr else 1.0) * (1.0 + 2.5 * smooth(nc, nr, 6, 77))
                 # Keep off the rock's foot.
@@ -265,8 +275,9 @@ kind fort solid
 kind rail
 kind trail
 kind grass
-kind tree
-kind saguaro
+kind tree solid
+kind saguaro solid
+kind building solid
 
 tile sand .
 autotile rock rock_parts versions 3
@@ -276,6 +287,7 @@ autotile trail trail_parts versions 3
 autotile grass grass_parts versions 3 join tree saguaro
 tile tree .
 tile saguaro .
+tile building .
 
 scatter sand tuft 4
 scatter sand pebble 2
@@ -311,6 +323,7 @@ legend : = trail
 legend , = grass
 legend T = tree
 legend S = saguaro
+legend B = building
 legend A = fort + fort_blue
 legend Z = fort + fort_red
 legend g = sand + gold
@@ -327,8 +340,8 @@ with open("assets/world.map", "w", newline="\n") as f:
         f.write("".join(row) + "\n")
 
 # The minimap: one pixel for 25x25 world pixels, 64x38, the cell under each
-# pixel's middle. `R` rock, `O` sand, `J` trail, `a` grass, `g` rail, `o` fort ground.
-MINI = {"#": "R", "_": "g", "F": "o", "A": "o", "Z": "o", ":": "J", ",": "a"}
+# pixel's middle. `R` rock, `O` sand, `J` trail, `a` grass, `g` rail, `o` fort ground and the claims' buildings.
+MINI = {"#": "R", "_": "g", "F": "o", "A": "o", "Z": "o", "B": "o", ":": "J", ",": "a"}
 with open("assets/minimap.sprites", "w", newline="\n") as f:
     f.write("# The minimap's ground. Written by scripts/make_map.py.\n")
     f.write("sprite minimap\n")

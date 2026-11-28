@@ -127,7 +127,8 @@ pub fn throw(tnt: &mut Tnt, team: Team, squad: u32, from: Vec2, to: Vec2, damage
     });
 }
 
-/// The sticks whose fuse is out blow, and what is past its time goes.
+/// The sticks whose fuse is out blow, and what is past its time goes. The
+/// squads of the other side a blast reached, and who threw at them.
 pub fn step(
     tnt: &mut Tnt,
     squads: &mut [Squad],
@@ -136,12 +137,18 @@ pub fn step(
     rng: &mut Rng,
     tick: u32,
     events: &mut Vec<Event>,
-) {
+) -> Vec<(u32, u32)> {
+    let mut reached = Vec::new();
     tnt.craters.retain(|crater| crater.until > tick);
     tnt.bursts.retain(|burst| !burst.finished(tick));
     let (blowing, left): (Vec<Stick>, Vec<Stick>) = tnt.sticks.drain(..).partition(|stick| stick.blows <= tick);
     tnt.sticks = left;
     for stick in blowing {
+        for squad in squads.iter().filter(|squad| squad.team != stick.team) {
+            if squad.distance_to(stick.to) - squad.kind.reach() <= tuning.radius {
+                reached.push((squad.id, stick.squad));
+            }
+        }
         blast(squads, terrain, tuning, stick.to, stick.damage, events);
         events.push(Event::Blast { team: stick.team, x: stick.to.x.round() as i32, y: stick.to.y.round() as i32 });
         tnt.craters.push(Crater { pos: stick.to, start: tick, until: tick + tuning.crater_for });
@@ -149,6 +156,7 @@ pub fn step(
             tnt.bursts.push(Burst::new(emitter, stick.to, tick, rng.u32()));
         }
     }
+    reached
 }
 
 /// A blast at `at` with `damage` at its middle: every man, wagon, fence,

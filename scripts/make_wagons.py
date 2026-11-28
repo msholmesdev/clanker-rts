@@ -96,8 +96,9 @@ def horses(c, frame):
     gait = GAITS[frame]
     other = {"stand": "stand", "reach": "push", "gather": "reach", "push": "gather"}[gait]
     bob = 1 if gait == "gather" else 0
-    # The chestnut beyond, a little ahead and up; the bay nearer.
-    horse(c, 27, GROUND - 15, CHESTNUT, other, 1 - bob if gait != "stand" else 0)
+    # The chestnut beyond, a hand higher, so its back, neck and head show
+    # over the bay's; the bay nearer.
+    horse(c, 26, GROUND - 18, CHESTNUT, other, 1 - bob if gait != "stand" else 0)
     horse(c, 25, GROUND - 13, BAY, gait, bob)
 
 

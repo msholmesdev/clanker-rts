@@ -18,6 +18,7 @@ pub mod hud;
 pub mod kinds;
 pub mod scenarios;
 pub mod squads;
+pub mod stances;
 pub mod terrain;
 pub mod tnt;
 pub mod view;
@@ -81,6 +82,9 @@ pub enum Event {
     CoverBroken { cover: u32 },
     /// A man of the squad fell.
     ManDown { squad: u32 },
+    /// A squad not under fire before was shot or thrown at, at x, y; a side
+    /// hears it no more often than `squads.alert_every`.
+    UnderFire { squad: u32, team: Team, x: i32, y: i32 },
     /// The squad's last man fell.
     SquadLost { squad: u32, team: Team },
     /// A side stood on a claim alone long enough to take it.
@@ -166,6 +170,7 @@ impl World {
         match action {
             Action::Stop => control::stop(&mut self.control, &mut self.squads),
             Action::Throw => self.control.aiming = !self.control.aiming,
+            Action::Stance => control::turn_stance(&self.control, &mut self.squads),
             Action::Recruit { kind } => {
                 economy::recruit(self, Team::Blue, kind, events);
             }
@@ -204,6 +209,7 @@ impl Game for World {
         AssetFile { name: "sounds/gunner.wav", bytes: include_bytes!("../assets/sounds/gunner.wav") },
         AssetFile { name: "sounds/gatling.wav", bytes: include_bytes!("../assets/sounds/gatling.wav") },
         AssetFile { name: "sounds/blast.wav", bytes: include_bytes!("../assets/sounds/blast.wav") },
+        AssetFile { name: "sounds/ricochet.wav", bytes: include_bytes!("../assets/sounds/ricochet.wav") },
         AssetFile { name: "sounds/claim.wav", bytes: include_bytes!("../assets/sounds/claim.wav") },
         AssetFile { name: "sounds/recruit.wav", bytes: include_bytes!("../assets/sounds/recruit.wav") },
         AssetFile { name: "sounds/win.wav", bytes: include_bytes!("../assets/sounds/win.wav") },
@@ -469,6 +475,7 @@ impl Game for World {
             Event::Shot { kind: Kind::Gunner, .. } => Some("gunner"),
             Event::Shot { kind: Kind::Gatling, .. } => Some("gatling"),
             Event::Blast { .. } => Some("blast"),
+            Event::UnderFire { team: Team::Blue, .. } => Some("ricochet"),
             Event::ClaimTaken { .. } => Some("claim"),
             // Red's recruits are out of the player's sight.
             Event::Recruited { team: Team::Blue, .. } => Some("recruit"),

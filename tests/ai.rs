@@ -9,6 +9,7 @@ use common::{run_until, steps};
 use engine::prelude::*;
 use rts::ai::{self, Job};
 use rts::squads::{Kind, Order, Team};
+use rts::stances::{self, Stance};
 use rts::{Event, Screen, Tuning, World};
 
 /// A match, the computer playing red, and blue too when `self_play`.
@@ -210,4 +211,35 @@ fn step_cost() {
             worst
         );
     }
+}
+
+#[test]
+fn red_sets_stances_by_job_and_a_squad_short_of_men_mends_by_its_fort() {
+    let mut world = a_match(1, false);
+    let fort = world.terrain.fort(Team::Red);
+    let at = fort.gate() + fort.out() * 70.0;
+    let foe = world.spawn(Team::Blue, Kind::Rifleman, at);
+    to_red_thought(&mut world);
+    let defenders = duties_of(&world, Team::Red, Job::Defend { enemy: foe });
+    assert!(!defenders.is_empty());
+    for duty in &world.ai.side(Team::Red).duties {
+        let want = if matches!(duty.job, Job::Claim { .. }) { Stance::Hold } else { Stance::Fight };
+        assert_eq!(world.squad(duty.squad).unwrap().stance, want, "{duty:?}");
+    }
+
+    // One man left of five, by the fort: it waits there for men, and runs
+    // home if shot at.
+    let mut world = a_match(1, false);
+    let home = stances::home(world.terrain.fort(Team::Red), &world.terrain);
+    let id = world.spawn(Team::Red, Kind::Pistolero, home);
+    world.squads.iter_mut().find(|squad| squad.id == id).unwrap().men.truncate(1);
+    to_red_thought(&mut world);
+    let squad = world.squad(id).unwrap();
+    assert_eq!(squad.stance, Stance::Retreat);
+    assert!(squad.orders.is_empty(), "sent out: {:?}", squad.orders);
+    let n = run_until(&mut world, 3000, |w| w.squad(id).is_some_and(|squad| squad.men.len() == 5));
+    assert!(n < 3000, "never whole");
+    to_red_thought(&mut world);
+    to_red_thought(&mut world);
+    assert!(!world.squad(id).unwrap().orders.is_empty(), "whole, it goes out again");
 }

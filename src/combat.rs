@@ -18,6 +18,8 @@ use crate::{Event, Tuning};
 const FALLEN_FOR: u32 = 600;
 /// Steps a tracer shows.
 const TRACER_FOR: u32 = 4;
+/// Steps an under-fire ping shows on the minimap.
+pub const PING_FOR: u32 = 150;
 /// Steps of a dynamiter's throwing pose; no other man of his squad throws
 /// while one is in it, so the sticks go one after another.
 pub const THROW_POSE: u32 = 24;
@@ -41,11 +43,25 @@ pub struct Fallen {
     pub until: u32,
 }
 
+/// Where a squad came under fire, for the minimap.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Ping {
+    pub pos: Vec2,
+    pub team: Team,
+    pub start: u32,
+    pub until: u32,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Combat {
     pub tracers: Vec<Tracer>,
     pub fallen: Vec<Fallen>,
     pub tnt: Tnt,
+    /// By team, the clock before which no new under-fire alert is given.
+    #[serde(default)]
+    pub next_alert: [u32; 2],
+    #[serde(default)]
+    pub pings: Vec<Ping>,
 }
 
 /// One shot, worked out before any damage is dealt, so the order of the list
@@ -179,6 +195,7 @@ pub fn step(
 ) {
     combat.tracers.retain(|tracer| tracer.until > tick);
     combat.fallen.retain(|fallen| fallen.until > tick);
+    combat.pings.retain(|ping| ping.until > tick);
     for squad in squads.iter_mut() {
         for man in &mut squad.men {
             man.reload = man.reload.saturating_sub(1);
@@ -193,6 +210,8 @@ pub fn step(
         })
         .collect();
     let mut shots = Vec::new();
+    // Each squad shot at, hit or missed, and the squad that fired.
+    let mut fired_at = Vec::new();
     for (si, target) in targets.iter().enumerate() {
         squads[si].target = *target;
         let Some(target) = *target else { continue };
@@ -258,6 +277,9 @@ pub fn step(
             if hit {
                 shots.push(on_hit);
             }
+            if let Target::Squad { id } = target {
+                fired_at.push((id, squads[si].id));
+            }
             let man = &mut squads[si].men[mi];
             // A fire is `shots` shots, `gap` steps apart, then the reload.
             if man.burst == 0 {
@@ -295,7 +317,10 @@ pub fn step(
             }
         }
     }
-    tnt::step(&mut combat.tnt, squads, terrain, &tuning.tnt, rng, tick, events);
+    fired_at.extend(tnt::step(&mut combat.tnt, squads, terrain, &tuning.tnt, rng, tick, events));
+    for (id, by) in fired_at {
+        alarm(squads, combat, id, by, tuning, tick, events);
+    }
     for squad in squads.iter_mut() {
         let before = squad.men.len();
         for man in squad.men.iter().filter(|man| man.hp <= 0.0) {
@@ -317,6 +342,23 @@ pub fn step(
         }
     }
     squads.retain(|squad| !squad.men.is_empty());
+}
+
+/// Squad `id` was fired or thrown at by squad `by`: it is alarmed, knows who,
+/// and if it was not before and its side has not been told lately, the side
+/// is told, with a ping on the minimap.
+fn alarm(squads: &mut [Squad], combat: &mut Combat, id: u32, by: u32, tuning: &Tuning, tick: u32, events: &mut Vec<Event>) {
+    let Some(squad) = squads.iter_mut().find(|squad| squad.id == id) else { return };
+    let fresh = squad.alarm == 0;
+    squad.alarm = tuning.squads.alarm;
+    squad.attacker = Some(by);
+    let i = squad.team.index();
+    if fresh && tick >= combat.next_alert[i] {
+        combat.next_alert[i] = tick + tuning.squads.alert_every;
+        combat.pings.push(Ping { pos: squad.pos, team: squad.team, start: tick, until: tick + PING_FOR });
+        let (x, y) = (squad.pos.x.round() as i32, squad.pos.y.round() as i32);
+        events.push(Event::UnderFire { squad: id, team: squad.team, x, y });
+    }
 }
 
 /// The fallen and the wrecks, under the living.
