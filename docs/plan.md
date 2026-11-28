@@ -141,4 +141,5 @@ Open: known thin, none of it wrong by a test.
 - A blast's flash is three plain circles and its fire, smoke and dirt are bursts; no light. The crater is drawn under the claims' rings and over the ground only.
 - A stick in the air is not a target and nothing can dodge it but by walking; squads ordered to move get out, standing ones do not.
 - Squads still stack when ordered to one spot at different times.
+- `squads.rs` is 467 lines, past the guide's 400: M4's wagons should split it, the kinds and their tuning apart from the walking and drawing.
 - The owner has not played M1, M2 or M3 yet.
