@@ -515,13 +515,35 @@ def sprite(name, origin, frames, extra=""):
     return out
 
 
+# Shadows: a building's silhouette moved SHADOW_AT to the bottom right, the light
+# from the top left, in SHADOW_KEY, the ground's own shadow on sand (the mesas'
+# `shadow` darkens sand `O` to `o`), with the building's origin, drawn under it.
+SHADOW_AT = (6, 5)
+SHADOW_KEY = "o"
+
+
+def shadow(frames, at=SHADOW_AT):
+    dx, dy = at
+    out = []
+    for rows in frames:
+        w, h = len(rows[0]), len(rows)
+        out.append([
+            "".join(
+                SHADOW_KEY if 0 <= x - dx < w and 0 <= y - dy < h and rows[y - dy][x - dx] != "." else "."
+                for x in range(w + dx))
+            for y in range(h + dy)])
+    return out
+
+
 fort_file = [
     "# The forts, blue. Written by scripts/make_buildings.py: edit that, not this,\n",
     "# then run scripts/team_colors.py for forts_red.sprites. 72x82, the origin on the\n",
     "# middle of the map's 6x6 fort cells, the gate on the right. Frame 0 whole, 1 and 2\n",
-    "# broken, 3 fallen: `terrain::fort_frame`.\n",
+    "# broken, 3 fallen: `terrain::fort_frame`. Its shadow, a frame each, under it.\n",
 ]
-fort_file += sprite("fort_blue", (36, 48), [fort(d) for d in range(4)])
+forts = [fort(d) for d in range(4)]
+fort_file += sprite("fort_blue", (36, 48), forts)
+fort_file += sprite("fort_shadow_blue", (36, 48), shadow(forts))
 with open("assets/forts.sprites", "w", newline="\n") as f:
     f.writelines(fort_file)
 
@@ -530,12 +552,16 @@ BACK = 7
 claims = [
     "# The claims: a gold mine, a water tower and a rail depot. Written by\n",
     "# scripts/make_buildings.py: edit that, not this. Each stands at the back of\n",
-    "# its claim's ring, its origin on the claim's middle. The flag shows the\n",
-    "# holder: frame 0 nobody, 1 blue, 2 red.\n",
+    "# its claim's ring, its origin on the claim's middle, over its shadow. The\n",
+    "# flag shows the holder: frame 0 nobody, 1 blue, 2 red.\n",
 ]
-claims += sprite("gold_claim", (20, 29 + BACK), [gold_claim()])
-claims += sprite("water_tower", (15, 43 + BACK), [water_tower()])
-claims += sprite("depot", (24, 27 + BACK), [depot()])
+for name, origin, frame in (
+    ("gold_claim", (20, 29 + BACK), gold_claim()),
+    ("water_tower", (15, 43 + BACK), water_tower()),
+    ("depot", (24, 27 + BACK), depot()),
+):
+    claims += sprite(name, origin, [frame])
+    claims += sprite(name + "_shadow", origin, shadow([frame]))
 claims.append("""
 sprite flag
 origin 0 8

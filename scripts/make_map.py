@@ -266,7 +266,39 @@ for r in range(4, H - 6):
         if any((c - x) ** 2 + (r - y) ** 2 < 36 for x, y in plants):
             continue
         plants.append((c, r))
-        put_both(c, r, "T" if h(c, r * 3) < 0.5 else "S")
+        # A tree stands on a patch of grass of its own (the ground of `tree`),
+        # a saguaro on the bare sand, so never in the grass.
+        grassy = any(grid[r + a][c + b] == "," for a in range(-1, 2) for b in range(-1, 2))
+        put_both(c, r, "T" if grassy or h(c, r * 3) < 0.5 else "S")
+
+# The look of the ground, by kind: `ground KIND KEYS TEXTURE ...` of the
+# engine's guide, "Ground". The keys are palette keys, dark to light; a key
+# written twice is drawn more.
+SAND = "JOOO streaks 32 8 2"
+TRAIL = "hJJJ streaks 12 2 1"
+GRASS = "JOaO streaks 5 2 2"
+ROCK = "RrrrQQ noise 6 edge 3 12 rim topleft face cliff shadow 5 topleft"
+
+# What the map scatters: `scatter KIND SPRITE CHANCE [conditions] [spacing S
+# [clump C] [near KIND N]]`. Points with `spacing` stand off the grid; the
+# trees and saguaros are each on a solid cell of their own.
+SCATTER = """scatter sand tuft 12 spacing 24
+scatter sand pebble 12 spacing 24
+scatter sand grass_tuft 30 spacing 14 clump 48
+scatter sand sagebrush 30 spacing 24 clump 96
+scatter sand stones 45 spacing 10 near rock 6
+scatter sand bones 12 spacing 24 near rock 10
+scatter sand crack 5 spacing 32
+scatter sand tumbleweed 3 spacing 40
+scatter sand boulder 4 spacing 40
+scatter sand cactus 5 spacing 40
+scatter grass grass_tuft 25 spacing 8 clump 24
+scatter grass sagebrush 10 spacing 16 clump 32
+scatter grass flowers 12 spacing 12 clump 24
+scatter trail hoofprints 20 spacing 16
+scatter trail pebble 10 spacing 20
+scatter tree mesquite 100
+scatter saguaro saguaro 100"""
 
 HEADER = """# The map of the game. Written by scripts/make_map.py: edit that, not this.
 kind sand
@@ -279,38 +311,21 @@ kind tree solid
 kind saguaro solid
 kind building solid
 
-tile sand .
-autotile rock rock_parts versions 3
 tile fort .
 tile rail rail
-autotile trail trail_parts versions 3
-autotile grass grass_parts versions 3 join tree saguaro
-tile tree .
 tile saguaro .
 tile building .
 
-scatter sand tuft 4
-scatter sand pebble 2
-scatter sand grass_tuft 3
-scatter sand sagebrush 2
-scatter sand stones 1
-scatter sand crack 1
-scatter sand tumbleweed 1
-scatter sand flowers 1
-scatter sand boulder 1 up:sand down:sand left:sand right:sand
-scatter sand cactus 1 up:sand down:sand left:sand right:sand
-scatter sand bones 8 down:rock
-scatter grass grass_tuft 20
-scatter grass sagebrush 8
-scatter grass flowers 6
-scatter trail hoofprints 3
-scatter trail pebble 4
-scatter tree mesquite 100
-scatter saguaro saguaro 100
-scatter rock face_mid 100 down:!rock left:rock right:rock
-scatter rock face_l 100 down:!rock left:!rock right:rock
-scatter rock face_r 100 down:!rock left:rock right:!rock
-scatter rock face_lr 100 down:!rock left:!rock right:!rock
+# The ground, lowest first: sand under the whole map, the trails worn into it,
+# the dry grass, a tree's own patch of it, and the mesas, lit at the top left,
+# their cliff face along their southern edge and their shadow to the bottom right.
+ground sand {SAND}
+ground trail {TRAIL}
+ground grass {GRASS}
+ground tree {GRASS}
+ground rock {ROCK}
+
+{SCATTER}
 
 map world
 cell 8 8
@@ -335,7 +350,7 @@ legend o = sand + barrel
 """
 
 with open("assets/world.map", "w", newline="\n") as f:
-    f.write(HEADER)
+    f.write(HEADER.format(SAND=SAND, TRAIL=TRAIL, GRASS=GRASS, ROCK=ROCK, SCATTER=SCATTER))
     for row in grid:
         f.write("".join(row) + "\n")
 
