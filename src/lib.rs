@@ -204,6 +204,8 @@ impl Game for World {
     const ASSETS: &'static [AssetFile<'static>] = &[
         AssetFile { name: "palette.txt", bytes: include_bytes!("../assets/palette.txt") },
         AssetFile { name: "units.sprites", bytes: include_bytes!("../assets/units.sprites") },
+    /// The window's, the page's and the macOS app's name.
+    const TITLE: &'static str = "Claim Jumpers";
         AssetFile { name: "units_red.sprites", bytes: include_bytes!("../assets/units_red.sprites") },
         AssetFile { name: "wagons.sprites", bytes: include_bytes!("../assets/wagons.sprites") },
         AssetFile { name: "wagons_red.sprites", bytes: include_bytes!("../assets/wagons_red.sprites") },

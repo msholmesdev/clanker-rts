@@ -4,8 +4,9 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-# `cargo sim` runs `sim` and `cargo play` runs `play`, each the engine's tool for
-# this game. Neither holds a test.
+# `cargo sim` runs `sim`, `cargo play` runs `play` and `cargo ship` runs `ship`,
+# each the engine's tool for this game. `player` is the game as a friend plays it,
+# which `ship` builds. None holds a test.
 [[bin]]
 name = "sim"
 test = false
@@ -14,10 +15,23 @@ test = false
 name = "play"
 test = false
 
+[[bin]]
+name = "player"
+test = false
+
+[[bin]]
+name = "ship"
+test = false
+
 [dependencies]
 rts.workspace = true
-sim.workspace = true
 play.workspace = true
+
+# The tools that run on this machine only. `player` also builds for the browser,
+# where these are not needed.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+sim.workspace = true
+ship.workspace = true
 
 [lints]
 workspace = true

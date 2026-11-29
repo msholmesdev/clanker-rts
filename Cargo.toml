@@ -16,8 +16,8 @@ serde.workspace = true
 [lints]
 workspace = true
 
-# `tools` holds the `sim` and `play` binaries of this game. Commands without `-p`
-# act on the game alone.
+# `tools` holds the `sim`, `play`, `player` and `ship` binaries of this game.
+# Commands without `-p` act on the game alone.
 [workspace]
 resolver = "3"
 members = ["tools"]
@@ -27,6 +27,7 @@ members = ["tools"]
 engine = { path = "../clanker-engine/crates/engine" }
 sim = { path = "../clanker-engine/crates/sim" }
 play = { path = "../clanker-engine/crates/play" }
+ship = { path = "../clanker-engine/crates/ship" }
 rts = { path = "." }
 serde = { version = "=1.0.229", features = ["derive"] }
 
@@ -47,3 +48,8 @@ opt-level = 0
 
 [profile.dev.package.play]
 opt-level = 0
+
+# The engine's commit this game is built with, which CI checks out
+# beside it. `cargo ship pin` writes it (A99).
+[workspace.metadata.engine]
+rev = "44b5880adc005b056a1c59be4339a0fd2a0b1d20"

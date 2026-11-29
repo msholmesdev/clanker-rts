@@ -5,7 +5,8 @@ Claim Jumpers, a real-time strategy game in the Old West, on Clanker Engine, a 2
 ## Tools
 
 - Clanker Engine, at `../clanker-engine`, used by path. Its guide, `../clanker-engine/docs/guide.md`, is how to make a game with it: read it first. The reference docs it links, and the source of its crates, are there too. Nothing else in that repository is about making a game.
-- `cargo sim` and `cargo play`, the engine's tools for this game, in `tools/`.
+- `cargo sim`, `cargo play` and `cargo ship`, the engine's tools for this game, in `tools/`.
+- `Cargo.toml` pins the engine's commit in `[workspace.metadata.engine] rev`, and `.github/workflows/ship.yml` builds the game on GitHub for every system from it.
 - Rust 1.99.0, pinned by `rust-toolchain.toml`.
 - No other crates in the game: a test fails if `[dependencies]` holds anything but `engine` and `serde`.
 
@@ -65,5 +66,6 @@ Claim Jumpers, a real-time strategy game in the Old West, on Clanker Engine, a 2
 - `cargo sim run --input "right:40 right+a:20"`: run a script headless. It prints the frames and the hash, and writes the state, the events and the replay in `out/sim`. `--get PATH` prints one field of the end state, `--events all` the events.
 - `cargo sim run --input "right:40" --shot end`: the same with a ×2 PNG of the end frame in `out/sim`. `--sheet every:10` puts up to 16 frames on one sheet, and `--pick X,Y` names every draw command that wrote that pixel.
 - `cargo play`: the window, to play. R resets, F12 bookmarks the frame on screen, Esc quits. It applies edits to `tuning.toml` and the asset files as they are saved. An agent that opens it gives it `--out out/test/NAME`.
+- `cargo ship`: the game for people without Rust, in `out/ship`: a zip for this machine and a zip of the web page for itch.io. `cargo ship serve` plays the web page on localhost, and `cargo ship pin` pins the engine's commit for CI. The guide's "Shipping" has the rest.
 - `cargo sim check --set start=match --frames 1800`: the determinism, restore and per-step checks, about 3.7 ms a step for the serialized map.
 - `cargo sim assets` draws every sprite and map on one sheet, `cargo sim sound NAME` writes a sound as a WAV and a picture, `cargo sim check` and `cargo sim fuzz` check runs, and `cargo sim search` finds input that reaches a goal. `cargo sim run --help` lists every flag, and the guide has the rest.
