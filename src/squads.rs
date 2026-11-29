@@ -57,6 +57,8 @@ pub enum Order {
     Attack { squad: u32 },
     /// Walk into range of that team's fort and fire at it until it falls.
     Siege { fort: Team },
+    /// Walk into range of that building and fire at it until it burns.
+    Raze { building: u32 },
     /// Dynamiters only: walk into range of the spot and throw at it, `left`
     /// sticks more, one a man when it was given.
     Throw { at: Vec2, left: u32 },
@@ -68,6 +70,7 @@ pub enum Order {
 pub enum Target {
     Squad { id: u32 },
     Fort { team: Team },
+    Building { id: u32 },
     /// A spot of ground a throw order named.
     Spot { pos: Vec2 },
 }
@@ -258,6 +261,21 @@ pub fn step(squads: &mut [Squad], terrain: &Terrain, tuning: &SquadsTuning) {
                     // The wall nearest the squad when the order began, kept while
                     // the path to it lasts.
                     break Some(squad.path_goal.unwrap_or_else(|| fort.approach(squad.pos)));
+                }
+                Some(Order::Raze { building: id }) => {
+                    let id = *id;
+                    let Some(building) = terrain.buildings.iter().find(|b| b.id == id && b.up()) else {
+                        squad.orders.remove(0);
+                        squad.path.clear();
+                        squad.path_goal = None;
+                        continue;
+                    };
+                    if building.distance_to(squad.pos) <= kt.range * 0.85 {
+                        squad.path.clear();
+                        squad.path_goal = None;
+                        break None;
+                    }
+                    break Some(squad.path_goal.unwrap_or_else(|| building.approach(squad.pos)));
                 }
                 Some(Order::Throw { at, left }) => {
                     let at = *at;

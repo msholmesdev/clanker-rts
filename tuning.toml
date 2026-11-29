@@ -2,7 +2,7 @@
 # changes one for one run, and `cargo play` applies an edit when it is saved.
 
 # `title`, or a start of src/scenarios.rs: match, skirmish, cover, path, crowd, claim, siege,
-# dynamite, wagons.
+# dynamite, wagons, base.
 start = "title"
 
 [view]
@@ -111,6 +111,19 @@ reach = 48.0        # pixels from the walls a squad stands to get men back
 mend_every = 180    # steps between men back
 man_share = 0.25    # a man back costs this share of his squad's cost
 
+[buildings]         # on the lots by each fort; [forts] small_arms and [tnt] fort hurt them too
+build_steps = 900   # steps one takes to go up: 15 s
+hp = 240.0
+start_hp = 24.0     # hit points it starts going up with, gaining the rest as it goes up
+gunsmith = 150      # what each costs: riflemen, and with the livery the Gatling
+powder_house = 175  # dynamiters; it blows when it burns
+livery = 200        # the gun wagon
+saloon = 150
+saloon_cost = 0.85  # with a saloon, recruits cost this share
+saloon_mend = 0.5   # and men come back in this share of mend_every
+powder_sticks = 5   # a burning powder house blows as this many sticks of this damage
+powder_damage = 6.0
+
 [tnt]
 speed = 110.0       # pixels a second a stick flies
 arc = 0.3           # the top of its arc, a share of the throw's length
@@ -127,11 +140,12 @@ crater_for = 1200   # steps a crater stays
 red = true          # whether it plays red, and blue too, for self-play
 blue = false
 think_every = 30    # steps between a side's thoughts
-plan = ["pistolero", "rifleman", "pistolero", "dynamiter", "rifleman", "gunner", "rifleman", "gatling", "dynamiter"]
+# The plan: kinds to recruit and buildings to build, in order, then again (built ones skipped).
+plan = ["pistolero", "gunsmith", "rifleman", "pistolero", "powder_house", "rifleman", "dynamiter", "livery", "gunner", "saloon", "rifleman", "gatling", "dynamiter"]
 guard_fort = 140.0  # pixels from its fort, and a claim it holds, an enemy is a threat
 guard_claim = 60.0
 attack_ratio = 1.4  # it attacks when free squads are worth this times the enemy's army
 attack_at = 700.0   # and this much money's worth
 retreat = 0.5       # it calls the attack off below this times the enemy's army
-engage = 90.0       # pixels within which an attacker turns on an enemy squad
+engage = 90.0       # pixels within which an attacker turns on an enemy squad, or burns a building
 flee_below = 0.5    # a squad worth less than this of its cost retreats when shot at

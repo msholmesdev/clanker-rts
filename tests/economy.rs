@@ -179,7 +179,12 @@ fn the_recruit_button_buys_a_squad_that_walks_out_of_the_gate_and_greys_when_sho
     assert!(recruit.orders.is_empty(), "it reached its spot");
     assert!(recruit.pos.x - fort.pos.x > out_at_first + 20.0, "it walked out, to {:?}", recruit.pos);
 
-    // 120 left: the riflemen at 120 still, the pistoleros too, then neither.
+    // 120 left: the riflemen at 120 still, once there is a gunsmith, the
+    // pistoleros too, then neither.
+    let rifle = hud::button(&world, Action::Recruit { kind: Kind::Rifleman });
+    assert!(!rifle.enabled && rifle.label == "GUN", "{rifle:?}");
+    let bt = world.tuning.buildings.clone();
+    rts::buildings::raise(&mut world.terrain, Team::Blue, rts::buildings::Kind::Gunsmith, &bt);
     let rifle = hud::button(&world, Action::Recruit { kind: Kind::Rifleman });
     assert!(rifle.enabled);
     click(&mut world, (rifle.rect.x as i32 + 8, rifle.rect.y as i32 + 8), false);

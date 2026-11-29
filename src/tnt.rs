@@ -160,7 +160,7 @@ pub fn step(
 }
 
 /// A blast at `at` with `damage` at its middle: every man, wagon, fence,
-/// barrel and fort in the radius loses its share, a wagon `wagon` times a
+/// barrel, fort and building in the radius loses its share, a wagon `wagon` times a
 /// man's, from its nearest edge. Fallen men are `combat`'s to take away.
 pub fn blast(squads: &mut [Squad], terrain: &mut Terrain, tuning: &TntTuning, at: Vec2, damage: f32, events: &mut Vec<Event>) {
     for squad in squads.iter_mut() {
@@ -184,6 +184,12 @@ pub fn blast(squads: &mut [Squad], terrain: &mut Terrain, tuning: &TntTuning, at
         let share = tuning.falloff(fort.distance_to(at));
         if share > 0.0 && fort.hurt(damage * tuning.fort * share) {
             events.push(Event::FortDestroyed { team: fort.team });
+        }
+    }
+    for building in terrain.buildings.iter_mut().filter(|b| b.up()) {
+        let share = tuning.falloff(building.distance_to(at));
+        if share > 0.0 {
+            building.hurt(damage * tuning.fort * share);
         }
     }
 }

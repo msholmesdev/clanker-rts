@@ -7,8 +7,9 @@
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::buildings::{self, Building, BuildingsTuning, LOT, Stage};
 use crate::squads::Team;
-use crate::view::{SCREEN_W, VIEW_H};
+use crate::view::{SCREEN_W, VIEW_H, WORLD_W};
 
 pub const CELL: f32 = 8.0;
 /// The ground's sand, dark to light, under the map's tiles.
@@ -29,7 +30,7 @@ const PATCHES: [Color; 5] = [
     Color::rgb(255, 250, 236),
 ];
 /// What a shadow multiplies the ground by: darker, toward purple.
-const SHADOW: Color = Color::rgb(168, 140, 156);
+pub const SHADOW: Color = Color::rgb(168, 140, 156);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -215,14 +216,19 @@ pub struct Terrain {
     pub cover: Vec<Cover>,
     pub claims: Vec<Claim>,
     pub forts: Vec<Fort>,
+    /// The lots by the forts and what stands on them, by id.
+    #[serde(default)]
+    pub buildings: Vec<Building>,
 }
 
 impl Terrain {
-    /// The map's spawns made into cover, claims and forts, ids from `ids`.
+    /// The map's spawns made into cover, claims, forts and the forts' lots, ids
+    /// from `ids`. A lot is its side's by the half of the map it is on.
     pub fn new(map: Map, ids: &mut Ids, tuning: &CoverTuning, fort_hp: f32) -> Terrain {
         let mut cover = Vec::new();
         let mut claims = Vec::new();
         let mut forts = Vec::new();
+        let mut buildings = Vec::new();
         for spawn in map.spawns() {
             let rect = map.cell_rect(spawn.cell);
             let middle = rect.center();
@@ -247,10 +253,16 @@ impl Terrain {
                     let team = if spawn.name == "fort_blue" { Team::Blue } else { Team::Red };
                     forts.push(Fort { team, pos: corner + vec2(3.0 * CELL, 3.0 * CELL), hp: fort_hp });
                 }
+                name if buildings::Kind::from_spawn(name).is_some() => {
+                    let kind = buildings::Kind::from_spawn(name).unwrap_or(buildings::Kind::Saloon);
+                    let pos = corner + vec2(LOT / 2.0, LOT / 2.0);
+                    let team = if pos.x < WORLD_W / 2.0 { Team::Blue } else { Team::Red };
+                    buildings.push(Building { id: ids.next_id(), team, kind, pos, hp: 0.0, stage: Stage::Lot });
+                }
                 other => panic!("world.map: spawn `{other}` at {} is no kind the game knows", spawn.cell),
             }
         }
-        Terrain { map, cover, claims, forts }
+        Terrain { map, cover, claims, forts, buildings }
     }
 
     pub fn fort(&self, team: Team) -> &Fort {
@@ -260,7 +272,8 @@ impl Terrain {
         }
     }
 
-    /// Whether a point is on the map and not in rock or a fort.
+    /// Whether a point is on the map and not in rock, a fort, a lot or anything
+    /// else solid.
     pub fn open(&self, p: Vec2) -> bool {
         match self.map.cell_at(p) {
             Some(cell) => !self.map.is_solid(cell),
@@ -393,9 +406,10 @@ impl Terrain {
         best
     }
 
-    /// The ground, the rocks and rails, then the cover and the forts, each fort
-    /// drawn by what is left of its `fort_hp`. The claims are `economy`'s.
-    pub fn draw(&self, d: &mut DrawList, camera: Vec2, tick: u32, fort_hp: f32) {
+    /// The ground, the rocks and rails, then the cover, and the forts and their
+    /// buildings from the back, each fort drawn by what is left of its
+    /// `fort_hp`. The claims are `economy`'s.
+    pub fn draw(&self, d: &mut DrawList, camera: Vec2, tick: u32, fort_hp: f32, tuning: &BuildingsTuning) {
         let view = Rect::new(camera.x.floor(), camera.y.floor(), SCREEN_W + 1.0, VIEW_H + 1.0);
         d.noise(view, &SAND, 24, 11).octaves(3);
         d.noise(view, &PATCHES, 96, 12).octaves(2).blend(Blend::Multiply);
@@ -404,8 +418,18 @@ impl Terrain {
         for cover in &self.cover {
             d.sprite(cover.kind.sprite(), cover.pos).frame(u32::from(cover.broken())).tag("cover", cover.id);
         }
-        for fort in &self.forts {
-            draw_fort(d, fort, tick, fort_hp);
+        // By the foot of each, so what is nearer the bottom is in front.
+        let mut stand: Vec<(f32, Option<&Fort>, Option<&Building>)> =
+            self.forts.iter().map(|fort| (fort.rect().bottom(), Some(fort), None)).collect();
+        stand.extend(self.buildings.iter().map(|building| (building.rect().bottom(), None, Some(building))));
+        stand.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, fort, building) in stand {
+            if let Some(fort) = fort {
+                draw_fort(d, fort, tick, fort_hp);
+            }
+            if let Some(building) = building {
+                buildings::draw(d, building, tick, tuning);
+            }
         }
     }
 }
@@ -459,6 +483,32 @@ pub fn fort_frame(hp: f32, full: f32) -> u32 {
     }
 }
 
+/// A flame at `at`, the `i`th of its place, flickering, `low` pixels shorter.
+fn flame(d: &mut DrawList, at: Vec2, tick: u32, i: usize, low: f32, id: u32) {
+    let flicker = ((tick / 5) as usize + i) % 3;
+    let tall = [4.0, 5.0, 3.0][flicker] - low;
+    d.rect(Rect::new(at.x.floor() - 1.0, at.y.floor() - tall, 3.0, tall), Color::hex(0xd03828)).tag("fire", id);
+    d.rect(Rect::new(at.x.floor(), at.y.floor() - tall + 1.0, 1.0, tall - 1.0), Color::hex(0xffa040)).tag("fire", id);
+}
+
+/// A flame at `at`, the `i`th of its place.
+pub fn draw_flame(d: &mut DrawList, at: Vec2, tick: u32, i: usize, id: u32) {
+    flame(d, at, tick, i, 0.0, id);
+}
+
+/// Smoke rising from `at`, the `i`th of its place: a puff at a time, or from
+/// a ruin three, higher and slower.
+pub fn draw_smoke(d: &mut DrawList, at: Vec2, tick: u32, i: usize, ruin: bool, id: u32) {
+    let (life, puffs) = if ruin { (180, 3) } else { (90, 1) };
+    for puff in 0..puffs {
+        let rise = ((tick + i as u32 * 23 + puff * life / puffs) % life) as f32;
+        let t = rise / life as f32;
+        let smoke = at + vec2(rise * 0.12, -4.0 - rise * 0.3);
+        let alpha = (150.0 * (1.0 - t)) as u8;
+        d.circle(smoke, 2.0 + 4.0 * t, Color::rgba(60, 56, 64, alpha)).tag("smoke", id);
+    }
+}
+
 /// Where a fort burns, from its middle, in its own frame (blue's way round).
 const FIRES: [(f32, f32); 5] = [(-19.0, -20.0), (6.0, -6.0), (19.0, 18.0), (-8.0, 4.0), (-19.0, 17.0)];
 
@@ -483,20 +533,10 @@ fn draw_fort(d: &mut DrawList, fort: &Fort, tick: u32, full: f32) {
         let x = if flip { -x } else { *x };
         let at = fort.pos + vec2(x, *y);
         if i < fires {
-            let flicker = ((tick / 5) as usize + i) % 3;
-            let tall = [4.0, 5.0, 3.0][flicker] - if frame == 3 { 2.0 } else { 0.0 };
-            d.rect(Rect::new(at.x.floor() - 1.0, at.y.floor() - tall, 3.0, tall), Color::hex(0xd03828)).tag("fire", id);
-            d.rect(Rect::new(at.x.floor(), at.y.floor() - tall + 1.0, 1.0, tall - 1.0), Color::hex(0xffa040))
-                .tag("fire", id);
+            let low = if frame == 3 { 2.0 } else { 0.0 };
+            flame(d, at, tick, i, low, id);
         }
-        let (life, puffs) = if frame == 3 { (180, 3) } else { (90, 1) };
-        for puff in 0..puffs {
-            let rise = ((tick + i as u32 * 23 + puff * life / puffs) % life) as f32;
-            let t = rise / life as f32;
-            let smoke = at + vec2(rise * 0.12, -4.0 - rise * 0.3);
-            let alpha = (150.0 * (1.0 - t)) as u8;
-            d.circle(smoke, 2.0 + 4.0 * t, Color::rgba(60, 56, 64, alpha)).tag("smoke", id);
-        }
+        draw_smoke(d, at, tick, i, frame == 3, id);
     }
     // Its hit points, once it is hurt.
     if fort.hp > 0.0 && fort.hp < full {

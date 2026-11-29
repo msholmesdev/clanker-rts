@@ -10,6 +10,7 @@ use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
 pub mod ai;
+pub mod buildings;
 pub mod combat;
 pub mod control;
 pub mod economy;
@@ -25,6 +26,7 @@ pub mod view;
 pub mod wagons;
 
 use ai::{Ai, AiTuning};
+use buildings::BuildingsTuning;
 use combat::Combat;
 use control::Control;
 use economy::{Economy, EconomyTuning, FortsTuning};
@@ -47,6 +49,7 @@ pub struct Tuning {
     pub cover: CoverTuning,
     pub economy: EconomyTuning,
     pub forts: FortsTuning,
+    pub buildings: BuildingsTuning,
     pub tnt: TntTuning,
     pub ai: AiTuning,
 }
@@ -95,6 +98,12 @@ pub enum Event {
     Recruited { squad: u32, team: Team, kind: Kind },
     /// A man came out of the fort to a squad standing by it.
     Reinforced { squad: u32, team: Team },
+    /// A side began a building on its lot.
+    BuildStarted { building: u32, team: Team, kind: buildings::Kind },
+    /// It is up.
+    Built { building: u32, team: Team, kind: buildings::Kind },
+    /// It burnt, up or going up.
+    BuildingLost { building: u32, team: Team, kind: buildings::Kind },
     /// The side's fort fell: the match is over.
     FortDestroyed { team: Team },
 }
@@ -174,6 +183,9 @@ impl World {
             Action::Recruit { kind } => {
                 economy::recruit(self, Team::Blue, kind, events);
             }
+            Action::Build { building } => {
+                buildings::build(self, Team::Blue, building, events);
+            }
         }
     }
 
@@ -214,6 +226,7 @@ impl Game for World {
         AssetFile { name: "sounds/recruit.wav", bytes: include_bytes!("../assets/sounds/recruit.wav") },
         AssetFile { name: "sounds/win.wav", bytes: include_bytes!("../assets/sounds/win.wav") },
         AssetFile { name: "sounds/loss.wav", bytes: include_bytes!("../assets/sounds/loss.wav") },
+        AssetFile { name: "sounds/hammer.wav", bytes: include_bytes!("../assets/sounds/hammer.wav") },
     ];
     const CANVAS_SIZE: (u32, u32) = (480, 270);
     const POINTER: bool = true;
@@ -312,6 +325,7 @@ impl Game for World {
                     &mut self.combat,
                     events,
                 );
+                buildings::step(&mut self.terrain, &mut self.combat.tnt, &self.tuning, self.clock, events);
                 wagons::step(&mut self.wagons, &self.squads, self.clock);
                 economy::step(&mut self.economy, &mut self.squads, &mut self.terrain, &self.tuning, self.tick, events);
                 control::prune(&mut self.control, &self.squads);
@@ -328,11 +342,12 @@ impl Game for World {
     fn draw(&self, d: &mut DrawList) {
         d.clear(Color::hex(0x1a1c2c));
         d.camera(self.control.camera);
-        self.terrain.draw(d, self.control.camera, self.tick, self.tuning.forts.hp);
+        self.terrain.draw(d, self.control.camera, self.tick, self.tuning.forts.hp, &self.tuning.buildings);
         economy::draw_claims(d, &self.terrain, &self.tuning.economy, self.tick);
         tnt::draw_craters(d, &self.combat.tnt, self.clock);
         combat::draw_fallen(d, &self.combat);
         wagons::draw_dust(d, &self.wagons, self.clock);
+        control::draw_fort_mark(d, &self.control, &self.terrain);
         figures::draw(d, &self.squads, &self.control.selected, &self.tuning.squads);
         combat::draw_tracers(d, &self.combat);
         tnt::draw(d, &self.combat.tnt, self.clock);
@@ -451,6 +466,30 @@ impl Game for World {
                 return Err(format!("{:?}'s fort has {} hit points, out of [0, {}]", fort.team, fort.hp, self.tuning.forts.hp));
             }
         }
+        let bt = &self.tuning.buildings;
+        for building in &self.terrain.buildings {
+            let ok = match building.stage {
+                buildings::Stage::Lot | buildings::Stage::Ruin => building.hp == 0.0,
+                buildings::Stage::Rising { left } => left > 0 && left <= bt.build_steps && building.hp <= bt.hp,
+                buildings::Stage::Standing => (0.0..=bt.hp).contains(&building.hp),
+            };
+            if !ok {
+                return Err(format!(
+                    "{:?}'s {} is {:?} with {} hit points, of {}",
+                    building.team,
+                    building.kind.name(),
+                    building.stage,
+                    building.hp,
+                    bt.hp
+                ));
+            }
+            if self.terrain.open(building.pos) {
+                return Err(format!("{:?}'s {} stands on open ground", building.team, building.kind.name()));
+            }
+        }
+        if self.control.fort && !self.control.selected.is_empty() {
+            return Err("the fort and squads are selected together".into());
+        }
         let fallen = self.terrain.forts.iter().find(|fort| fort.hp <= 0.0).map(|fort| fort.team);
         let over = match self.screen {
             Screen::Won => Some(Team::Red),
@@ -477,6 +516,7 @@ impl Game for World {
             Event::Blast { .. } => Some("blast"),
             Event::UnderFire { team: Team::Blue, .. } => Some("ricochet"),
             Event::ClaimTaken { .. } => Some("claim"),
+            Event::BuildStarted { team: Team::Blue, .. } | Event::Built { team: Team::Blue, .. } => Some("hammer"),
             // Red's recruits are out of the player's sight.
             Event::Recruited { team: Team::Blue, .. } => Some("recruit"),
             Event::FortDestroyed { team: Team::Red } => Some("win"),
@@ -488,6 +528,7 @@ impl Game for World {
     fn goals(&self, goals: &mut Goals) {
         goals.reach("claim_taken", self.terrain.claims.iter().any(|claim| claim.owner == Some(Team::Blue)));
         goals.reach("recruited", self.squads_of(Team::Blue).count() > 3);
+        goals.reach("built", self.terrain.buildings.iter().any(|b| b.team == Team::Blue && b.up()));
         goals.reach("won", self.screen == Screen::Won);
     }
 }

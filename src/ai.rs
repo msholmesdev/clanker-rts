@@ -1,13 +1,16 @@
 //! The computer opponent: red, and blue too for self-play (`ai.blue`). Every
 //! `think_every` steps a side thinks:
 //!
-//! 1. It recruits the next kind of its plan, `ai.plan`, when it has the money,
-//!    and saves for it when it has not.
+//! 1. It takes the next step of its plan, `ai.plan`, a kind to recruit or a
+//!    building to build, when it has the money, and saves for it when it has
+//!    not. A kind it lacks a building for has it build that first; a building
+//!    up already is skipped.
 //! 2. It defends: an enemy squad near its fort, or on or by a claim it holds,
 //!    is met by its nearest squads not attacking until they outweigh it.
 //! 3. It attacks with a group: when its squads not defending outweigh the
 //!    enemy's army `attack_ratio` times, and are worth `attack_at`, they all go
-//!    for the enemy fort, turning on enemy squads they meet on the way. When
+//!    for the enemy fort, turning on enemy squads they meet on the way, and
+//!    burning the enemy's buildings they come within `engage` of. When
 //!    the attackers fall below `retreat` of the enemy, the attack is over.
 //! 4. Every other squad goes to the nearest claim the side does not hold,
 //!    but a squad short of men by its fort, which stays until it is whole.
@@ -23,6 +26,7 @@
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::buildings::{self, Stage};
 use crate::economy;
 use crate::squads::{Kind, Order, Squad, Team};
 use crate::stances::Stance;
@@ -36,8 +40,9 @@ pub struct AiTuning {
     pub blue: bool,
     /// Steps between a side's thoughts.
     pub think_every: u32,
-    /// The kinds a side recruits, in order, then again from the first.
-    pub plan: Vec<Kind>,
+    /// The kinds a side recruits and the buildings it builds, in order, then
+    /// again from the first.
+    pub plan: Vec<Step>,
     /// Pixels from its fort that an enemy squad is a threat, and from a claim
     /// it holds.
     pub guard_fort: f32,
@@ -48,11 +53,21 @@ pub struct AiTuning {
     pub attack_ratio: f32,
     pub attack_at: f32,
     pub retreat: f32,
-    /// Pixels within which an attacker turns on an enemy squad.
+    /// Pixels within which an attacker turns on an enemy squad, or else
+    /// burns an enemy building.
     pub engage: f32,
     /// A squad worth less than this share of its cost, not attacking or
     /// defending, retreats when shot at.
     pub flee_below: f32,
+}
+
+/// A step of the computer's plan: written in `tuning.toml` as the kind's or
+/// the building's name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Step {
+    Recruit(Kind),
+    Build(buildings::Kind),
 }
 
 /// What a squad of the computer was set to do.
@@ -255,9 +270,18 @@ pub fn think(world: &mut World, team: Team, events: &mut Vec<Event>) {
                     .map(|other| (other.distance_to(squad.pos), other.id))
                     .filter(|(d, _)| *d <= engage)
                     .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-                match near {
-                    Some((_, id)) => Order::Attack { squad: id },
-                    None => Order::Siege { fort: enemy },
+                let building = world
+                    .terrain
+                    .buildings
+                    .iter()
+                    .filter(|b| b.team == enemy && b.up())
+                    .map(|b| (b.distance_to(squad.pos), b.id))
+                    .filter(|(d, _)| *d <= engage)
+                    .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+                match (near, building) {
+                    (Some((_, id)), _) => Order::Attack { squad: id },
+                    (None, Some((_, id))) => Order::Raze { building: id },
+                    (None, None) => Order::Siege { fort: enemy },
                 }
             }
         };
@@ -303,15 +327,31 @@ pub fn mending(world: &World, squad: &Squad) -> bool {
         && fort.distance_to(squad.pos) <= world.tuning.forts.reach
 }
 
-/// Recruits the next kind of the plan when the side has the money for it.
+/// The next step of the plan, when the side has the money for it: a kind
+/// recruited, or a building begun. A kind locked has the side build what it
+/// lacks first, and wait for it; a building up or going up is skipped.
 fn recruit(world: &mut World, team: Team, events: &mut Vec<Event>) {
     let plan = &world.tuning.ai.plan;
     if plan.is_empty() {
         return;
     }
     let side = &world.ai.sides[team.index()];
-    let kind = plan[side.next % plan.len()];
-    if economy::recruit(world, team, kind, events).is_some() {
+    let free = |world: &World, kind: buildings::Kind| {
+        buildings::of(&world.terrain, team, kind).is_some_and(|b| matches!(b.stage, Stage::Lot | Stage::Ruin))
+    };
+    let done = match plan[side.next % plan.len()] {
+        Step::Build(kind) => !free(world, kind) || buildings::build(world, team, kind, events),
+        Step::Recruit(kind) => {
+            let missing = buildings::missing(&world.terrain, team, kind);
+            if let Some(need) = missing.into_iter().find(|need| free(world, *need)) {
+                buildings::build(world, team, need, events);
+                false
+            } else {
+                buildings::unlocked(&world.terrain, team, kind) && economy::recruit(world, team, kind, events).is_some()
+            }
+        }
+    };
+    if done {
         let len = world.tuning.ai.plan.len();
         let side = &mut world.ai.sides[team.index()];
         side.next = (side.next + 1) % len;
