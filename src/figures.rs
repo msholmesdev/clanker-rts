@@ -7,9 +7,10 @@ use engine::prelude::*;
 use crate::squads::{Man, Squad, SquadsTuning, Team};
 use crate::wagons;
 
-/// A figure's shadow: the palette's `o`, what the mesas' shadows make of the
-/// sand, so the frame keeps to the palette.
-pub const FIGURE_SHADOW: Color = Color::hex(0x7a4c2c);
+/// The color of a figure's shadow, which `Blend::Darker` ignores: it darkens
+/// the ground under it one step of its ramp, sand, grass or rock, as the mesas'
+/// shadows do, so the frame keeps to the palette.
+const SHADOW: Color = Color::hex(0x1a1c2c);
 
 /// A wagon's shadow, under its wheels and horses: rows of one pixel, each its
 /// left from the wagon's `pos`, its row, its width.
@@ -34,7 +35,8 @@ const SELECTED: Color = Color::hex(0xe8f070);
 /// squad that has lost some or is selected.
 pub fn draw(d: &mut DrawList, squads: &[Squad], selected: &[u32], tuning: &SquadsTuning) {
     // The shadows first, under every figure, a little to the bottom right as
-    // the mesas' are.
+    // the mesas' are, in one run of `Blend::Darker`, so two that overlap darken
+    // the ground once.
     for squad in squads {
         for man in &squad.men {
             let (x, y) = (man.pos.x.floor(), man.pos.y.floor());
@@ -42,7 +44,7 @@ pub fn draw(d: &mut DrawList, squads: &[Squad], selected: &[u32], tuning: &Squad
                 if squad.kind.wagon() { &WAGON_SHADOW } else { &[(-3.0, -1.0, 8.0), (-2.0, 1.0, 6.0)] };
             for &(dx, dy, w) in rows {
                 let h = if squad.kind.wagon() { 1.0 } else { 2.0 - dy.max(0.0) };
-                d.rect(Rect::new(x + dx, y + dy, w, h), FIGURE_SHADOW).tag("shadow", squad.id);
+                d.rect(Rect::new(x + dx, y + dy, w, h), SHADOW).blend(Blend::Darker).tag("shadow", squad.id);
             }
         }
     }

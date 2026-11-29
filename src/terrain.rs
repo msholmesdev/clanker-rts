@@ -102,7 +102,7 @@ impl ClaimKind {
         }
     }
 
-    /// Its building's shadow, drawn under it.
+    /// Its building's shadow, drawn under it with `Blend::Darker`.
     pub fn shadow(self) -> &'static str {
         match self {
             ClaimKind::Gold => "gold_claim_shadow",
@@ -415,13 +415,30 @@ impl Terrain {
     }
 
     /// The ground of the map's `ground` lines, with the mesas' faces and
-    /// shadows, its rails, trees and scatter, then the cover, and the forts and
-    /// their buildings from the back, each fort drawn by what is left of its
-    /// `fort_hp`. The claims are `economy`'s.
+    /// shadows, its rails, trees and scatter, then the cover, the shadows of the
+    /// forts, buildings and claims, and the forts and their buildings from the
+    /// back, each fort drawn by what is left of its `fort_hp`. The claims are
+    /// `economy`'s.
     pub fn draw(&self, d: &mut DrawList, tick: u32, fort_hp: f32, tuning: &BuildingsTuning) {
         d.tiles(&self.map);
         for cover in &self.cover {
             d.sprite(cover.kind.sprite(), cover.pos).frame(u32::from(cover.broken())).tag("cover", cover.id);
+        }
+        // Every shadow in one run of `Blend::Darker` (the engine's rule 25): each
+        // darkens the ground one step of its ramp, and two that overlap darken it
+        // once.
+        for fort in &self.forts {
+            d.sprite("fort_shadow", fort.pos + SHADOW_AT)
+                .frame(fort_frame(fort.hp, fort_hp))
+                .flip_x(fort.team == Team::Red)
+                .blend(Blend::Darker)
+                .tag("shadow", fort.team.index() as u32);
+        }
+        for building in &self.buildings {
+            buildings::draw_shadow(d, building);
+        }
+        for claim in &self.claims {
+            d.sprite(claim.kind.shadow(), claim.pos + SHADOW_AT).blend(Blend::Darker).tag("shadow", claim.id);
         }
         // By the foot of each, so what is nearer the bottom is in front.
         let mut stand: Vec<(f32, Option<&Fort>, Option<&Building>)> =
@@ -489,12 +506,6 @@ fn draw_fort(d: &mut DrawList, fort: &Fort, tick: u32, full: f32) {
     };
     let frame = fort_frame(fort.hp, full);
     let id = fort.team.index() as u32;
-    // Its shadow, its silhouette to the bottom right, in a color of the palette.
-    let shadow = match fort.team {
-        Team::Blue => "fort_shadow_blue",
-        Team::Red => "fort_shadow_red",
-    };
-    d.sprite(shadow, fort.pos + SHADOW_AT).frame(frame).flip_x(flip).tag("shadow", id);
     d.sprite(sprite, fort.pos).frame(frame).flip_x(flip).tag("fort", id);
     // Fires, more as it breaks, flickering, and their smoke rising; the ruin
     // smoulders, a few embers under smoke from every spot, higher and slower.

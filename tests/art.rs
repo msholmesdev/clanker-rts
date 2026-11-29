@@ -87,16 +87,13 @@ fn every_building_casts_its_shadow_to_the_bottom_right_red_s_as_blue_s() {
     let mut list = DrawList::new();
     world.draw(&mut list);
     let commands = list.commands();
-    let sprite_at = |name: &str| {
-        commands.iter().position(|c| matches!(c.op, Op::Sprite { name: n, .. } if n == name))
-    };
     let mut cast = 0;
     for building in &world.terrain.buildings {
         let at = building.pos + SHADOW_AT;
         let shadow = commands.iter().position(|c| {
             c.tag.is_some_and(|t| t.kind == "shadow" && t.id == building.id)
                 && matches!(c.op, Op::Sprite { name, pos, flip_x, .. }
-                    if name == building.kind.shadow(building.team) && pos == at && flip_x == (building.team == Team::Red))
+                    if name == building.kind.shadow() && pos == at && flip_x == (building.team == Team::Red))
         });
         if building.stage == Stage::Lot {
             assert!(shadow.is_none(), "an empty lot casts a shadow");
@@ -108,15 +105,90 @@ fn every_building_casts_its_shadow_to_the_bottom_right_red_s_as_blue_s() {
             .position(|c| c.tag.is_some_and(|t| t.kind == "building" && t.id == building.id))
             .expect("the building is drawn");
         assert!(shadow < drawn, "a shadow is over its building");
-        assert_eq!(commands[shadow].blend, Blend::Normal);
+        assert_eq!(commands[shadow].blend, Blend::Darker);
         cast += 1;
     }
     assert!(cast >= 6, "{cast} buildings cast a shadow");
-    for (fort, shadow) in [(Team::Blue, "fort_shadow_blue"), (Team::Red, "fort_shadow_red")] {
-        let i = sprite_at(shadow).expect("the fort's shadow is drawn");
+    for fort in [Team::Blue, Team::Red] {
+        let i = commands
+            .iter()
+            .position(|c| {
+                c.tag.is_some_and(|t| t.kind == "shadow" && t.id == fort.index() as u32)
+                    && matches!(c.op, Op::Sprite { name: "fort_shadow", .. })
+            })
+            .expect("the fort's shadow is drawn");
         assert!(
-            matches!(commands[i].op, Op::Sprite { pos, .. } if pos == world.terrain.fort(fort).pos + SHADOW_AT),
+            matches!(commands[i].op, Op::Sprite { pos, flip_x, .. }
+                if pos == world.terrain.fort(fort).pos + SHADOW_AT && flip_x == (fort == Team::Red)),
             "{fort:?}'s fort's shadow"
         );
     }
+    // The forts', buildings' and claims' shadows are one run of the engine's
+    // rule 25, before any of them, so two that overlap darken the ground once.
+    let shadows: Vec<usize> = (0..commands.len())
+        .filter(|&i| commands[i].tag.is_some_and(|t| t.kind == "shadow") && matches!(commands[i].op, Op::Sprite { .. }))
+        .collect();
+    assert!(shadows.len() >= cast + 2 + world.terrain.claims.len(), "{} shadows", shadows.len());
+    assert!(shadows.windows(2).all(|w| w[1] == w[0] + 1), "the shadows are not one run: {shadows:?}");
+    assert!(shadows.iter().all(|&i| commands[i].blend == Blend::Darker));
+    let first_standing = commands
+        .iter()
+        .position(|c| c.tag.is_some_and(|t| t.kind == "fort" || t.kind == "building" || t.kind == "claim"))
+        .expect("the forts are drawn");
+    assert!(shadows.last().is_some_and(|&i| i < first_standing), "a shadow is over a building");
+}
+
+#[test]
+fn a_man_s_shadow_darkens_whatever_ground_he_stands_on_one_step_of_its_ramp() {
+    // Not one fixed color: a shadow on grass is grass's darker step, on sand
+    // sand's, as the mesas' shadows are.
+    use engine::pixel_history_at;
+    use rts::squads::{Kind, Team};
+    let mut world = common::world("skirmish");
+    let camera = world.control.camera;
+    for row in 0..4 {
+        for col in 0..10 {
+            world.spawn(Team::Blue, Kind::Pistolero, camera + vec2(24.0 + 46.0 * col as f32, 30.0 + 50.0 * row as f32));
+        }
+    }
+    let mut list = DrawList::new();
+    world.draw(&mut list);
+    let palette = assets().palette();
+    let darker = |c: Color| match palette.ramp_of(c) {
+        Some((ramp, at)) if at > 0 => ramp.colors[at - 1],
+        _ => c,
+    };
+    let shadows: Vec<usize> = (0..list.commands().len())
+        .filter(|&i| {
+            let c = &list.commands()[i];
+            c.tag.is_some_and(|t| t.kind == "shadow") && matches!(c.op, Op::Rect { .. })
+        })
+        .collect();
+    let (mut checked, mut overlapped, mut grounds) = (0, 0, Vec::new());
+    for &index in &shadows {
+        let Op::Rect { rect, .. } = list.commands()[index].op else { unreachable!() };
+        // The rect's top-left pixel on the canvas, the camera snapped first.
+        let (x, y) = (rect.x - camera.x.round(), rect.y - camera.y.round());
+        if !(0.0..480.0).contains(&x) || !(0.0..230.0).contains(&y) {
+            continue;
+        }
+        let writes = pixel_history_at(&list, assets(), (480, 270), Overlay::Off, x as u32, y as u32);
+        let cast: Vec<_> = writes
+            .iter()
+            .filter(|w| matches!(w.by, engine::Writer::Command(i) if shadows.contains(&i)))
+            .collect();
+        let (Some(first), Some(last)) = (cast.first(), cast.last()) else { continue };
+        // However many men's shadows cover it, the ground is one step darker.
+        assert_eq!(last.after, darker(first.before), "the shadow at {x},{y} over {:?}", first.before);
+        checked += 1;
+        if cast.len() > 1 {
+            overlapped += 1;
+        }
+        if !grounds.contains(&first.before) {
+            grounds.push(first.before);
+        }
+    }
+    assert!(checked >= 40, "{checked} shadow pixels checked");
+    assert!(overlapped > 0, "no two shadows overlapped");
+    assert!(grounds.len() >= 3, "the shadows fell on only {grounds:?}");
 }

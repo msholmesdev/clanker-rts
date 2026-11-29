@@ -164,23 +164,17 @@ impl Kind {
         }
     }
 
-    /// Its shadow, under it, standing, going up or in ruins.
-    pub fn shadow(self, team: Team) -> &'static str {
-        match (self, team) {
-            (Kind::Gunsmith, Team::Blue) => "gunsmith_shadow_blue",
-            (Kind::Gunsmith, Team::Red) => "gunsmith_shadow_red",
-            (Kind::PowderHouse, Team::Blue) => "powder_house_shadow_blue",
-            (Kind::PowderHouse, Team::Red) => "powder_house_shadow_red",
-            (Kind::Livery, Team::Blue) => "livery_shadow_blue",
-            (Kind::Livery, Team::Red) => "livery_shadow_red",
-            (Kind::Saloon, Team::Blue) => "saloon_shadow_blue",
-            (Kind::Saloon, Team::Red) => "saloon_shadow_red",
-            (Kind::Mill, Team::Blue) => "mill_shadow_blue",
-            (Kind::Mill, Team::Red) => "mill_shadow_red",
-            (Kind::Stockade, Team::Blue) => "stockade_shadow_blue",
-            (Kind::Stockade, Team::Red) => "stockade_shadow_red",
-            (Kind::Hotel, Team::Blue) => "hotel_shadow_blue",
-            (Kind::Hotel, Team::Red) => "hotel_shadow_red",
+    /// Its shadow, standing, going up or in ruins, one for both teams: a
+    /// silhouette drawn with `Blend::Darker`, so its keys do not matter.
+    pub fn shadow(self) -> &'static str {
+        match self {
+            Kind::Gunsmith => "gunsmith_shadow",
+            Kind::PowderHouse => "powder_house_shadow",
+            Kind::Livery => "livery_shadow",
+            Kind::Saloon => "saloon_shadow",
+            Kind::Mill => "mill_shadow",
+            Kind::Stockade => "stockade_shadow",
+            Kind::Hotel => "hotel_shadow",
         }
     }
 
@@ -537,21 +531,32 @@ pub fn most_hp(building: &Building, tuning: &BuildingsTuning) -> f32 {
 /// Where a building burns, from its middle, blue's way round.
 const FIRES: [(f32, f32); 2] = [(-7.0, -14.0), (8.0, -6.0)];
 
-/// A building on its lot, its shadow, its fires as it is hurt and its smoke as
-/// a ruin; and over it, the work done while it goes up and its hit points once
-/// hurt.
+/// Whether a building is drawn mirrored: a fort's buildings are, with red's
+/// fort; a claim's upgrades are not.
+fn flipped(building: &Building) -> bool {
+    building.team == Team::Red && building.claim.is_none()
+}
+
+/// A building's shadow, its silhouette to the bottom right after any flip,
+/// darkening what is under it one step of its ramp. An empty lot casts none.
+/// `terrain::Terrain::draw` draws every shadow in one run before the buildings.
+pub fn draw_shadow(d: &mut DrawList, building: &Building) {
+    if building.stage != Stage::Lot {
+        d.sprite(building.kind.shadow(), building.pos + terrain::SHADOW_AT)
+            .frame(frame(building))
+            .flip_x(flipped(building))
+            .blend(Blend::Darker)
+            .tag("shadow", building.id);
+    }
+}
+
+/// A building on its lot, its fires as it is hurt and its smoke as a ruin; and
+/// over it, the work done while it goes up and its hit points once hurt. Its
+/// shadow is `draw_shadow`'s.
 pub fn draw(d: &mut DrawList, building: &Building, tick: u32, tuning: &BuildingsTuning) {
-    // A fort's buildings are mirrored with it; a claim's upgrades are not.
-    let flip = building.team == Team::Red && building.claim.is_none();
+    let flip = flipped(building);
     let id = building.id;
     let side = if flip { -1.0 } else { 1.0 };
-    if building.stage != Stage::Lot {
-        // Its silhouette, to the bottom right, in a color of the palette.
-        d.sprite(building.kind.shadow(building.team), building.pos + terrain::SHADOW_AT)
-            .frame(frame(building))
-            .flip_x(flip)
-            .tag("shadow", id);
-    }
     d.sprite(building.kind.sprite(building.team), building.pos).frame(frame(building)).flip_x(flip).tag("building", id);
     let top = most_hp(building, tuning);
     let fires = match building.stage {

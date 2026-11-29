@@ -112,12 +112,11 @@ fn every_man_and_wagon_casts_a_shadow_under_his_sprite() {
         let tag = |c: &Command, kind: &str| c.tag.is_some_and(|t| t.kind == kind && t.id == squad.id);
         let shadows: Vec<usize> = (0..commands.len()).filter(|i| tag(&commands[*i], "shadow")).collect();
         assert!(!shadows.is_empty(), "squad {} casts no shadow", squad.id);
-        // A shadow is the palette's `o`, laid on the ground as the mesas' shadow
+        // A shadow darkens the ground one step of its ramp, as the mesas' shadow
         // darkens the sand, not multiplied into colors off the palette.
         assert!(
-            shadows.iter().all(|i| commands[*i].blend == Blend::Normal
-                && matches!(commands[*i].op, Op::Rect { color, .. } if color == rts::figures::FIGURE_SHADOW)),
-            "squad {}'s shadow is not the palette's",
+            shadows.iter().all(|i| commands[*i].blend == Blend::Darker && matches!(commands[*i].op, Op::Rect { .. })),
+            "squad {}'s shadow is not a ramp step",
             squad.id
         );
         let team = rts::figures::team_tag(squad.team);

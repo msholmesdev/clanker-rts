@@ -283,13 +283,12 @@ fn draw_stakes(d: &mut DrawList, claim: &Claim, lot: &Building, radius: f32, bui
 
 /// The claims: a ring in the holder's color, turning slowly so it reads as a
 /// place and not a rock; while a side takes it, the ring fills in that side's
-/// color from the top, and stands still. Then a stockade's stakes, the claim,
-/// over its shadow, and its flag.
+/// color from the top, and stands still. Then a stockade's stakes, the claim
+/// and its flag. Its shadow is drawn with the forts' (`terrain::Terrain::draw`).
 pub fn draw_claims(d: &mut DrawList, terrain: &Terrain, tuning: &Tuning, tick: u32) {
     let build_steps = tuning.buildings.build_steps;
     let tuning = &tuning.economy;
     for claim in &terrain.claims {
-        d.sprite(claim.kind.shadow(), claim.pos + crate::terrain::SHADOW_AT).tag("shadow", claim.id);
         let base = claim.owner.map_or(NEUTRAL, Team::color);
         let radius = tuning.claim_radius;
         match claim.taker {

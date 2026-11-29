@@ -218,6 +218,7 @@ impl Game for World {
         AssetFile { name: "forts.sprites", bytes: include_bytes!("../assets/forts.sprites") },
         AssetFile { name: "forts_red.sprites", bytes: include_bytes!("../assets/forts_red.sprites") },
         AssetFile { name: "claims.sprites", bytes: include_bytes!("../assets/claims.sprites") },
+        AssetFile { name: "shadows.sprites", bytes: include_bytes!("../assets/shadows.sprites") },
         AssetFile { name: "terrain.sprites", bytes: include_bytes!("../assets/terrain.sprites") },
         AssetFile { name: "ground.sprites", bytes: include_bytes!("../assets/ground.sprites") },
         AssetFile { name: "ui.sprites", bytes: include_bytes!("../assets/ui.sprites") },
