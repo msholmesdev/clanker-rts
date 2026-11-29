@@ -1,0 +1,249 @@
+//! The tooltip of the panel button under the pointer: what it builds or
+//! recruits, what that does, its cost, and why it cannot be had now, in a box
+//! over the bottom of the view above the button. Every number in it comes from
+//! the tuning, so it says what the game does.
+
+use engine::prelude::*;
+
+use crate::buildings::{self, Kind, Stage};
+use crate::hud::{self, Action, Button};
+use crate::squads::{self, Team};
+use crate::view::{SCREEN_W, VIEW_H};
+use crate::{Screen, World};
+
+// Colors of the palette, none see-through, so the box keeps to it: ink,
+// wood, white, gold, sage_light and red_light.
+const INK: Color = Color::hex(0x1a1c2c);
+const EDGE: Color = Color::hex(0x7a4c2c);
+const TEXT: Color = Color::hex(0xf4f0e4);
+const GOLD: Color = Color::hex(0xf2c23e);
+const GOOD: Color = Color::hex(0x98a466);
+const BAD: Color = Color::hex(0xec6a5e);
+
+/// The step from one line to the next, and the padding inside the box.
+const LINE: f32 = 10.0;
+const PAD: f32 = 4.0;
+
+/// Whether the status line says it can be had, it is on its way, or what
+/// stands in the way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Ready,
+    Busy,
+    Blocked,
+}
+
+impl Tone {
+    fn color(self) -> Color {
+        match self {
+            Tone::Ready => GOOD,
+            Tone::Busy => GOLD,
+            Tone::Blocked => BAD,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tooltip {
+    /// The button it is for.
+    pub rect: Rect,
+    pub title: String,
+    /// What it costs, on the title's line.
+    pub cost: Option<u32>,
+    /// What it does.
+    pub lines: Vec<String>,
+    /// Whether it can be had now, and if not, why.
+    pub status: Option<(String, Tone)>,
+}
+
+impl Tooltip {
+    /// Every line as drawn, the title's with its cost.
+    pub fn text(&self) -> Vec<String> {
+        let mut text = vec![match self.cost {
+            Some(cost) => format!("{}  ${cost}", self.title),
+            None => self.title.clone(),
+        }];
+        text.extend(self.lines.iter().cloned());
+        text.extend(self.status.iter().map(|(line, _)| line.clone()));
+        text
+    }
+
+    /// The box, above the button, inside the canvas.
+    pub fn frame(&self) -> Rect {
+        let columns = self.text().iter().map(String::len).max().unwrap_or(0);
+        let w = columns as f32 * 8.0 + 2.0 * PAD;
+        let h = self.text().len() as f32 * LINE - 2.0 + 2.0 * PAD;
+        let x = (self.rect.x + self.rect.w / 2.0 - w / 2.0).floor().clamp(1.0, SCREEN_W - 1.0 - w);
+        Rect::new(x, VIEW_H - 2.0 - h, w, h)
+    }
+}
+
+/// The tooltip of the button under the pointer, while the match is played and
+/// no box is being dragged.
+pub fn tooltip(world: &World) -> Option<Tooltip> {
+    if world.screen != Screen::Play || world.control.drag.is_some() {
+        return None;
+    }
+    let pointer = world.control.pointer?;
+    let button = hud::buttons(world).into_iter().find(|button| button.contains(pointer))?;
+    Some(of(world, &button))
+}
+
+/// The tooltip of `button`.
+pub fn of(world: &World, button: &Button) -> Tooltip {
+    let (title, cost, lines, status) = match button.action {
+        Action::Recruit { kind } => recruit(world, kind),
+        Action::Build { building } => build(world, building),
+        Action::Upgrade { kind } => upgrade(world, kind),
+        Action::Stop => order("Stop", "Drop every order; stay put.", button.enabled),
+        Action::Throw => order("Throw TNT", "Then left-click the spot.", button.enabled),
+        Action::Stance => order("Stance", "Hold: stay. Fight: chase. Flee.", button.enabled),
+    };
+    Tooltip { rect: button.rect, title, cost, lines, status }
+}
+
+type Parts = (String, Option<u32>, Vec<String>, Option<(String, Tone)>);
+
+fn order(title: &str, line: &str, enabled: bool) -> Parts {
+    let status = (!enabled).then(|| {
+        let need = if title == "Throw TNT" { "Select dynamiters" } else { "Select a squad" };
+        (need.to_string(), Tone::Blocked)
+    });
+    (title.to_string(), None, vec![line.to_string()], status)
+}
+
+/// What a kind of squad is, in a line.
+fn blurb(kind: squads::Kind) -> &'static str {
+    match kind {
+        squads::Kind::Pistolero => "Quick; fights up close.",
+        squads::Kind::Rifleman => "Slow; shoots from far off.",
+        squads::Kind::Dynamiter => "Throws TNT; breaks forts.",
+        squads::Kind::Gunner => "Wagon; fires on the move.",
+        squads::Kind::Gatling => "Wagon; slow, mows men down.",
+    }
+}
+
+fn recruit(world: &World, kind: squads::Kind) -> Parts {
+    let kt = world.tuning.squads.of(kind);
+    let cost = buildings::recruit_cost(world, Team::Blue, kind);
+    let body = if kind.wagon() { format!("{} hp", kt.hp) } else { format!("{} men, {} hp each", kt.men, kt.hp) };
+    let lines = vec![blurb(kind).to_string(), format!("{body}, range {}", kt.range)];
+    let missing = buildings::missing(&world.terrain, Team::Blue, kind);
+    let money = world.economy.money(Team::Blue);
+    let status = if !missing.is_empty() {
+        let names: Vec<&str> = missing.iter().map(|kind| kind.name()).collect();
+        Some((format!("Needs the {}", names.join(" and ")), Tone::Blocked))
+    } else if money < cost {
+        Some((format!("Need ${} more", cost - money), Tone::Blocked))
+    } else {
+        Some(("Click: out of the gate".to_string(), Tone::Ready))
+    };
+    (kind.name().to_string(), Some(cost), lines, status)
+}
+
+/// What a building or an upgrade does, a line or two, from the tuning.
+fn does(world: &World, kind: Kind) -> Vec<String> {
+    let bt = &world.tuning.buildings;
+    let lines: &[&str] = match kind {
+        Kind::Gunsmith => &["Unlocks riflemen.", "With the livery: the Gatling."],
+        Kind::PowderHouse => &["Unlocks dynamiters.", "Blows up if it burns."],
+        Kind::Livery => &["Unlocks the gun wagon.", "With the gunsmith: the Gatling."],
+        Kind::Saloon => {
+            let cheaper = ((1.0 - bt.saloon_cost) * 100.0).round();
+            let mend = (bt.saloon_mend * 100.0).round();
+            return vec![
+                format!("Recruits cost {cheaper}% less."),
+                format!("Men come back in {mend}% the time."),
+            ];
+        }
+        Kind::Mill => return vec![format!("The claim pays x{} as much.", bt.mill_pay)],
+        Kind::Stockade => {
+            let cut = (bt.stockade_cover * 100.0).round();
+            return vec![format!("Shots at your men here: -{cut}%."), "The claim can't be taken.".to_string()];
+        }
+        Kind::Hotel => &["Recruit here, as at the gate:", "select the claim, then recruit."],
+    };
+    lines.iter().map(|line| line.to_string()).collect()
+}
+
+/// The status of a lot that is free, by the money.
+fn affordable(world: &World, kind: Kind, verb: &str) -> (String, Tone) {
+    let cost = world.tuning.buildings.cost(kind);
+    let money = world.economy.money(Team::Blue);
+    if world.terrain.fort(Team::Blue).hp <= 0.0 {
+        ("The fort has fallen".to_string(), Tone::Blocked)
+    } else if money < cost {
+        (format!("Need ${} more", cost - money), Tone::Blocked)
+    } else {
+        let seconds = world.tuning.buildings.build_steps.div_ceil(60);
+        (format!("Click: {verb}, {seconds} s to go up"), Tone::Ready)
+    }
+}
+
+fn rising(world: &World, left: u32) -> (String, Tone) {
+    let bt = &world.tuning.buildings;
+    let done = 100 - left * 100 / bt.build_steps.max(1);
+    (format!("Going up: {done}%, {} s left", left.div_ceil(60)), Tone::Busy)
+}
+
+fn build(world: &World, kind: Kind) -> Parts {
+    let cost = world.tuning.buildings.cost(kind);
+    let status = buildings::of(&world.terrain, Team::Blue, kind).map(|building| match building.stage {
+        Stage::Lot => affordable(world, kind, "build"),
+        Stage::Ruin => affordable(world, kind, "build again"),
+        Stage::Rising { left } => rising(world, left),
+        Stage::Standing => ("Standing".to_string(), Tone::Ready),
+    });
+    (capital(kind.name()), Some(cost), does(world, kind), status)
+}
+
+fn upgrade(world: &World, kind: Kind) -> Parts {
+    let bt = &world.tuning.buildings;
+    let cost = bt.cost(kind);
+    let mut lines = does(world, kind);
+    lines.push("One a claim; burns if it's lost.".to_string());
+    let status = world.control.claim.and_then(|claim| {
+        let lot = buildings::lot_of(&world.terrain, claim)?;
+        let left = buildings::hold_left(&world.terrain, Team::Blue, claim, bt).unwrap_or(0);
+        Some(match lot.stage {
+            Stage::Lot | Stage::Ruin if left > 0 => (format!("Hold the claim {} s more", left.div_ceil(60)), Tone::Blocked),
+            Stage::Lot | Stage::Ruin => affordable(world, kind, "build"),
+            _ if lot.kind != kind => (format!("The claim has a {}", lot.kind.name()), Tone::Blocked),
+            Stage::Rising { left } => rising(world, left),
+            Stage::Standing => ("Standing".to_string(), Tone::Ready),
+        })
+    });
+    (capital(kind.name()), Some(cost), lines, status)
+}
+
+fn capital(name: &str) -> String {
+    let mut chars = name.chars();
+    chars.next().map_or_else(String::new, |first| first.to_ascii_uppercase().to_string() + chars.as_str())
+}
+
+/// The tooltip under the pointer, if any, over everything but the pointer.
+pub fn draw(d: &mut DrawList, world: &World) {
+    let Some(tip) = tooltip(world) else { return };
+    let frame = tip.frame();
+    d.rect(frame, INK).tag("tooltip", 0);
+    d.rect_outline(frame, EDGE).tag("tooltip", 0);
+    // A notch down to the button it is for.
+    let notch = (tip.rect.x + tip.rect.w / 2.0).floor().clamp(frame.x + 2.0, frame.right() - 3.0);
+    d.rect(Rect::new(notch, frame.bottom(), 1.0, VIEW_H + 1.0 - frame.bottom()), EDGE).tag("tooltip", 0);
+    let x = frame.x + PAD;
+    let mut y = frame.y + PAD;
+    d.text(vec2(x, y), tip.title.as_str(), GOLD).tag("tooltip", 0);
+    if let Some(cost) = tip.cost {
+        let at = x + (tip.title.len() + 2) as f32 * 8.0;
+        let short = world.economy.money(Team::Blue) < cost;
+        d.text(vec2(at, y), format!("${cost}"), if short { BAD } else { TEXT }).tag("tooltip", 0);
+    }
+    for line in &tip.lines {
+        y += LINE;
+        d.text(vec2(x, y), line.as_str(), TEXT).tag("tooltip", 0);
+    }
+    if let Some((line, tone)) = &tip.status {
+        y += LINE;
+        d.text(vec2(x, y), line.as_str(), tone.color()).tag("tooltip", 0);
+    }
+}

@@ -22,6 +22,7 @@ pub mod squads;
 pub mod stances;
 pub mod terrain;
 pub mod tnt;
+pub mod tooltips;
 pub mod view;
 pub mod wagons;
 

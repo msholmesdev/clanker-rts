@@ -5,6 +5,7 @@
 Written by session 10, 2026-11-29. Read this first, then the milestone in hand.
 
 - **M9, claim upgrades**, is done (see "M9 as built" at the end): every milestone the owner has asked for is built. Next is what the owner finds when they play, and the open items of M9, first the computer's red edge in self-play.
+- Tooltips (session 11, 2026-11-29, at the owner's word): the panel button under the pointer shows a box over the view above it, `src/tooltips.rs`: the building, upgrade, kind of squad or order, its cost (red when short), what it does with the tuning's numbers, and a status line, green when it can be had, gold while it goes up, red with why not (money short by how much, the buildings it needs, the seconds left to hold the claim, the upgrade already on the lot). Only in play, not while a box is dragged; no hover delay. The 8x8 font is the engine's only one, so a line is at most about 35 characters. `tests/tooltips.rs`.
 - M6 to M8 are done (see their "as built"). The owner has not played or listened to M6, M7, M8 or M9 yet.
 - M1 to M5 are done: see "M1 as built" to "M5 as built" below for what each left and how it is checked.
 - Known wrong or thin: see "Open" at the end of each "as built".

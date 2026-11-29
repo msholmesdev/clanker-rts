@@ -194,6 +194,7 @@ pub fn draw(d: &mut DrawList, world: &World) {
                 centered(d, VIEW_H / 2.0 - 8.0, "PAUSED", GOLD);
                 centered(d, VIEW_H / 2.0 + 6.0, "Enter to ride on", TEXT);
             }
+            crate::tooltips::draw(d, world);
             draw_pointer(d, world);
         }
         Screen::Won | Screen::Lost => {
