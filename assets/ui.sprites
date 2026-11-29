@@ -126,3 +126,47 @@ outline ramp k
 ..UaaaaaULL
 ..UaaaaaU..
 ..UUUUUUU..
+
+# The claims' upgrades on the panel's upgrade buttons: gold bars for the stamp
+# mill, stakes for the stockade, a bed for the hotel.
+
+sprite icon_mill
+origin 6 9
+shade topleft
+outline ramp k
+............
+............
+............
+....ZyyyU...
+...ZyyyyyU..
+...ZZZZZZZ..
+.ZyyyUZyyyU.
+ZyyyyyyyyyyU
+ZZZZZZZZZZZZ
+
+sprite icon_stockade
+origin 6 9
+shade topleft
+outline ramp k
+..a...a...a.
+.aO..aO..aO.
+.OO..OO..OO.
+JJJJJJJJJJJJ
+.OO..OO..OO.
+.OO..OO..OO.
+.OO..OO..OO.
+.Oo..Oo..Oo.
+
+sprite icon_hotel
+origin 6 9
+shade topleft
+outline ramp k
+............
+o...........
+o...........
+oww.........
+owwwbbbbbbbo
+obbbbbbbbbbo
+oooooooooooo
+o..........o
+o..........o

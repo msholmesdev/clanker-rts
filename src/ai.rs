@@ -4,7 +4,11 @@
 //! 1. It takes the next step of its plan, `ai.plan`, a kind to recruit or a
 //!    building to build, when it has the money, and saves for it when it has
 //!    not. A kind it lacks a building for has it build that first; a building
-//!    up already is skipped.
+//!    up already is skipped. An upgrade goes on a claim it has held long
+//!    enough with its lot free, a mill where it pays most, a stockade or a
+//!    hotel nearest the enemy's fort; with none, the step is skipped. Recruits
+//!    come out of its hotel nearest the enemy's fort, but with an enemy by its
+//!    own.
 //! 2. It defends: an enemy squad near its fort, or on or by a claim it holds,
 //!    is met by its nearest squads not attacking until they outweigh it.
 //! 3. It attacks with a group: when its squads not defending outweigh the
@@ -339,7 +343,22 @@ fn recruit(world: &mut World, team: Team, events: &mut Vec<Event>) {
     let free = |world: &World, kind: buildings::Kind| {
         buildings::of(&world.terrain, team, kind).is_some_and(|b| matches!(b.stage, Stage::Lot | Stage::Ruin))
     };
+    // Out of the hotel nearest the enemy's fort, but with an enemy by its own.
+    let fort = world.terrain.fort(team);
+    let pressed = world.squads_of(team.other()).any(|foe| fort.distance_to(foe.pos) <= world.tuning.ai.guard_fort);
+    let enemy_fort = world.terrain.fort(team.other()).pos;
+    let hotel = world
+        .terrain
+        .claims
+        .iter()
+        .filter(|claim| !pressed && buildings::hotel(&world.terrain, team, claim.id).is_some())
+        .min_by(|a, b| a.pos.distance(enemy_fort).total_cmp(&b.pos.distance(enemy_fort)).then(a.id.cmp(&b.id)))
+        .map(|claim| claim.id);
     let done = match plan[side.next % plan.len()] {
+        Step::Build(kind) if kind.on_claim() => match upgrade_spot(world, team, kind) {
+            Some(claim) => buildings::upgrade(world, team, claim, kind, events),
+            None => true,
+        },
         Step::Build(kind) => !free(world, kind) || buildings::build(world, team, kind, events),
         Step::Recruit(kind) => {
             let missing = buildings::missing(&world.terrain, team, kind);
@@ -347,7 +366,8 @@ fn recruit(world: &mut World, team: Team, events: &mut Vec<Event>) {
                 buildings::build(world, team, need, events);
                 false
             } else {
-                buildings::unlocked(&world.terrain, team, kind) && economy::recruit(world, team, kind, events).is_some()
+                buildings::unlocked(&world.terrain, team, kind)
+                    && economy::recruit_at(world, team, kind, hotel, events).is_some()
             }
         }
     };
@@ -356,6 +376,29 @@ fn recruit(world: &mut World, team: Team, events: &mut Vec<Event>) {
         let side = &mut world.ai.sides[team.index()];
         side.next = (side.next + 1) % len;
     }
+}
+
+/// The claim a side puts an upgrade of `kind` on: of those it has held long
+/// enough, their lots free, for a mill the one that pays most, nearest its
+/// fort; for a stockade or a hotel the one nearest the enemy's fort.
+pub fn upgrade_spot(world: &World, team: Team, kind: buildings::Kind) -> Option<u32> {
+    let bt = &world.tuning.buildings;
+    let own = world.terrain.fort(team).pos;
+    let enemy = world.terrain.fort(team.other()).pos;
+    let free = |id: u32| {
+        buildings::lot_of(&world.terrain, id).is_some_and(|b| matches!(b.stage, Stage::Lot | Stage::Ruin))
+            && buildings::hold_left(&world.terrain, team, id, bt) == Some(0)
+    };
+    let ready = world.terrain.claims.iter().filter(|claim| free(claim.id));
+    let pick = if kind == buildings::Kind::Mill {
+        ready.min_by(|a, b| {
+            let pay = |c: &&crate::terrain::Claim| world.tuning.economy.pay(c.kind);
+            pay(b).cmp(&pay(a)).then(a.pos.distance(own).total_cmp(&b.pos.distance(own))).then(a.id.cmp(&b.id))
+        })
+    } else {
+        ready.min_by(|a, b| a.pos.distance(enemy).total_cmp(&b.pos.distance(enemy)).then(a.id.cmp(&b.id)))
+    };
+    pick.map(|claim| claim.id)
 }
 
 /// The enemy squads near the side's fort or on or by a claim it holds.

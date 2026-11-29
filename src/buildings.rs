@@ -9,12 +9,19 @@
 //! together the Gatling. The saloon makes recruits cheaper and men come back
 //! quicker by the fort. A powder house that burns blows, a string of sticks
 //! about its lot.
+//!
+//! Each claim has a lot too, beside its building, for one upgrade, which its
+//! holder can build once it has held the claim `hold_steps`: the stamp mill
+//! pays more, the stockade gives cover to the holder's men in the ring and
+//! keeps the claim from being taken while it stands, and the hotel is a place
+//! to recruit, as at the fort's gate. An upgrade burns when its claim is lost.
 
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::economy;
 use crate::squads::{self, Team};
-use crate::terrain::{self, CELL, Terrain};
+use crate::terrain::{self, CELL, Claim, Terrain};
 use crate::tnt::{self, Tnt};
 use crate::{Event, World};
 
@@ -43,6 +50,17 @@ pub struct BuildingsTuning {
     /// damage at its middle, a few steps apart.
     pub powder_sticks: u32,
     pub powder_damage: f32,
+    /// Steps a side holds a claim before it can upgrade it.
+    pub hold_steps: u32,
+    /// What each upgrade of a claim costs.
+    pub mill: u32,
+    pub stockade: u32,
+    pub hotel: u32,
+    /// A claim with a stamp mill standing pays this many times its pay.
+    pub mill_pay: f32,
+    /// The share of a shot's damage a stockade standing cuts, at a man of its
+    /// side in the claim's ring from a shooter outside it.
+    pub stockade_cover: f32,
 }
 
 impl BuildingsTuning {
@@ -52,6 +70,9 @@ impl BuildingsTuning {
             Kind::PowderHouse => self.powder_house,
             Kind::Livery => self.livery,
             Kind::Saloon => self.saloon,
+            Kind::Mill => self.mill,
+            Kind::Stockade => self.stockade,
+            Kind::Hotel => self.hotel,
         }
     }
 }
@@ -67,10 +88,25 @@ pub enum Kind {
     Livery,
     /// Recruits cheaper, men back quicker.
     Saloon,
+    /// On a claim: it pays more.
+    Mill,
+    /// On a claim: cover for its men in the ring, and the claim not taken
+    /// while it stands.
+    Stockade,
+    /// On a claim: recruits come out of it.
+    Hotel,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Gunsmith, Kind::PowderHouse, Kind::Livery, Kind::Saloon];
+    /// The fort's buildings, a lot each.
+    pub const FORT: [Kind; 4] = [Kind::Gunsmith, Kind::PowderHouse, Kind::Livery, Kind::Saloon];
+    /// A claim's upgrades, one of which goes on its lot.
+    pub const CLAIM: [Kind; 3] = [Kind::Mill, Kind::Stockade, Kind::Hotel];
+
+    /// Whether it goes on a claim's lot, not the fort's.
+    pub fn on_claim(self) -> bool {
+        Kind::CLAIM.contains(&self)
+    }
 
     /// Its name on the panel and in the map's spawns.
     pub fn name(self) -> &'static str {
@@ -79,6 +115,9 @@ impl Kind {
             Kind::PowderHouse => "powder house",
             Kind::Livery => "livery",
             Kind::Saloon => "saloon",
+            Kind::Mill => "stamp mill",
+            Kind::Stockade => "stockade",
+            Kind::Hotel => "hotel",
         }
     }
 
@@ -100,6 +139,9 @@ impl Kind {
             Kind::PowderHouse => "TNT",
             Kind::Livery => "LIV",
             Kind::Saloon => "BAR",
+            Kind::Mill => "MIL",
+            Kind::Stockade => "STK",
+            Kind::Hotel => "HTL",
         }
     }
 
@@ -113,6 +155,12 @@ impl Kind {
             (Kind::Livery, Team::Red) => "livery_red",
             (Kind::Saloon, Team::Blue) => "saloon_blue",
             (Kind::Saloon, Team::Red) => "saloon_red",
+            (Kind::Mill, Team::Blue) => "mill_blue",
+            (Kind::Mill, Team::Red) => "mill_red",
+            (Kind::Stockade, Team::Blue) => "stockade_blue",
+            (Kind::Stockade, Team::Red) => "stockade_red",
+            (Kind::Hotel, Team::Blue) => "hotel_blue",
+            (Kind::Hotel, Team::Red) => "hotel_red",
         }
     }
 
@@ -123,6 +171,9 @@ impl Kind {
             Kind::PowderHouse => "icon_powder_house",
             Kind::Livery => "icon_livery",
             Kind::Saloon => "icon_saloon",
+            Kind::Mill => "icon_mill",
+            Kind::Stockade => "icon_stockade",
+            Kind::Hotel => "icon_hotel",
         }
     }
 }
@@ -154,12 +205,18 @@ pub enum Stage {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Building {
     pub id: u32,
+    /// Its side; on a claim's lot, of the side that built it last.
     pub team: Team,
+    /// Its kind; on a claim's lot, of the upgrade built there last, a mill
+    /// before any.
     pub kind: Kind,
     /// The middle of its lot.
     pub pos: Vec2,
     pub hp: f32,
     pub stage: Stage,
+    /// The claim whose lot it is, or none for a lot by a fort.
+    #[serde(default)]
+    pub claim: Option<u32>,
 }
 
 impl Building {
@@ -199,9 +256,9 @@ impl Building {
     }
 }
 
-/// `team`'s building of `kind`.
+/// `team`'s building of `kind` by its fort.
 pub fn of(terrain: &Terrain, team: Team, kind: Kind) -> Option<&Building> {
-    terrain.buildings.iter().find(|building| building.team == team && building.kind == kind)
+    terrain.buildings.iter().find(|b| b.claim.is_none() && b.team == team && b.kind == kind)
 }
 
 /// Whether `team` has a `kind` standing.
@@ -231,23 +288,140 @@ pub fn build(world: &mut World, team: Team, kind: Kind, events: &mut Vec<Event>)
     if !can_build(world, team, kind) {
         return false;
     }
+    let Some(id) = of(&world.terrain, team, kind).map(|b| b.id) else { return false };
+    begin(world, id, team, kind, events);
+    true
+}
+
+/// The building `id` begun by `team` as a `kind`, for its cost.
+fn begin(world: &mut World, id: u32, team: Team, kind: Kind, events: &mut Vec<Event>) {
     let bt = &world.tuning.buildings;
     world.economy.money[team.index()] -= bt.cost(kind);
     let (steps, hp) = (bt.build_steps.max(1), bt.start_hp.min(bt.hp));
-    if let Some(building) = world.terrain.buildings.iter_mut().find(|b| b.team == team && b.kind == kind) {
+    if let Some(building) = world.terrain.buildings.iter_mut().find(|b| b.id == id) {
+        building.team = team;
+        building.kind = kind;
         building.stage = Stage::Rising { left: steps };
         building.hp = hp;
-        events.push(Event::BuildStarted { building: building.id, team, kind });
+        events.push(Event::BuildStarted { building: id, team, kind });
     }
-    true
 }
 
 /// `team`'s `kind` standing at once, at no cost: for the starts and tests.
 pub fn raise(terrain: &mut Terrain, team: Team, kind: Kind, tuning: &BuildingsTuning) {
-    if let Some(building) = terrain.buildings.iter_mut().find(|b| b.team == team && b.kind == kind) {
+    if let Some(building) = terrain.buildings.iter_mut().find(|b| b.claim.is_none() && b.team == team && b.kind == kind)
+    {
         building.stage = Stage::Standing;
         building.hp = tuning.hp;
     }
+}
+
+/// The lot of the claim `claim`, and what is on it.
+pub fn lot_of(terrain: &Terrain, claim: u32) -> Option<&Building> {
+    terrain.buildings.iter().find(|b| b.claim == Some(claim))
+}
+
+/// Whether the claim `claim` has an upgrade of `kind` standing.
+pub fn upgraded(terrain: &Terrain, claim: u32, kind: Kind) -> bool {
+    lot_of(terrain, claim).is_some_and(|b| b.kind == kind && b.stage == Stage::Standing)
+}
+
+/// The steps `team` has still to hold the claim `claim` before it can upgrade
+/// it: 0 once it can, none if it does not hold it.
+pub fn hold_left(terrain: &Terrain, team: Team, claim: u32, tuning: &BuildingsTuning) -> Option<u32> {
+    let claim = terrain.claims.iter().find(|c| c.id == claim && c.owner == Some(team))?;
+    Some(tuning.hold_steps.saturating_sub(claim.held))
+}
+
+/// Whether `team` can start a `kind` on the claim `claim` now: it holds the
+/// claim and has held it long enough, its fort stands, the lot is empty or a
+/// ruin, and it has the money.
+pub fn can_upgrade(world: &World, team: Team, claim: u32, kind: Kind) -> bool {
+    let bt = &world.tuning.buildings;
+    let free = lot_of(&world.terrain, claim).is_some_and(|b| matches!(b.stage, Stage::Lot | Stage::Ruin));
+    kind.on_claim()
+        && free
+        && hold_left(&world.terrain, team, claim, bt) == Some(0)
+        && world.terrain.fort(team).hp > 0.0
+        && world.economy.money(team) >= bt.cost(kind)
+}
+
+/// `team` starts a `kind` going up on the claim `claim`'s lot, for its cost,
+/// if it can. Whether it did.
+pub fn upgrade(world: &mut World, team: Team, claim: u32, kind: Kind, events: &mut Vec<Event>) -> bool {
+    if !can_upgrade(world, team, claim, kind) {
+        return false;
+    }
+    let Some(id) = lot_of(&world.terrain, claim).map(|b| b.id) else { return false };
+    begin(world, id, team, kind, events);
+    true
+}
+
+/// `team`'s `kind` standing on the claim `claim` at once, at no cost: for the
+/// starts and tests. The claim is not given to `team`.
+pub fn raise_upgrade(terrain: &mut Terrain, claim: u32, team: Team, kind: Kind, tuning: &BuildingsTuning) {
+    if let Some(building) = terrain.buildings.iter_mut().find(|b| b.claim == Some(claim)) {
+        building.team = team;
+        building.kind = kind;
+        building.stage = Stage::Standing;
+        building.hp = tuning.hp;
+    }
+}
+
+/// The claim `claim`'s upgrade burnt, if it is up: its claim was lost.
+pub fn burn_upgrade(buildings: &mut [Building], claim: u32, events: &mut Vec<Event>) {
+    if let Some(building) = buildings.iter_mut().find(|b| b.claim == Some(claim) && b.up()) {
+        building.stage = Stage::Ruin;
+        building.hp = 0.0;
+        events.push(Event::BuildingLost { building: building.id, team: building.team, kind: building.kind });
+    }
+}
+
+/// What a claim pays its holder each pay, `pay` for its kind: more with a mill.
+pub fn claim_pay(terrain: &Terrain, claim: &Claim, pay: u32, tuning: &BuildingsTuning) -> u32 {
+    if upgraded(terrain, claim.id, Kind::Mill) {
+        (pay as f32 * tuning.mill_pay).round() as u32
+    } else {
+        pay
+    }
+}
+
+/// Whether a claim's stockade stands, so it cannot be taken.
+pub fn guarded(terrain: &Terrain, claim: &Claim) -> bool {
+    upgraded(terrain, claim.id, Kind::Stockade)
+}
+
+/// The share of a shot's damage cut at a man of `team` at `target`, shot from
+/// `shooter`, by a stockade: when he stands in the ring of a claim whose
+/// stockade of his side stands, and the shooter outside it.
+pub fn stockade_cut(
+    terrain: &Terrain,
+    team: Team,
+    target: Vec2,
+    shooter: Vec2,
+    radius: f32,
+    tuning: &BuildingsTuning,
+) -> f32 {
+    let behind = terrain.claims.iter().any(|claim| {
+        lot_of(terrain, claim.id)
+            .is_some_and(|b| b.team == team && b.kind == Kind::Stockade && b.stage == Stage::Standing)
+            && economy::inside(claim, target, radius)
+            && !economy::inside(claim, shooter, radius)
+    });
+    if behind { tuning.stockade_cover } else { 0.0 }
+}
+
+/// The hotel of `team` standing on the claim `claim`.
+pub fn hotel(terrain: &Terrain, team: Team, claim: u32) -> Option<&Building> {
+    lot_of(terrain, claim).filter(|b| b.team == team && b.kind == Kind::Hotel && b.stage == Stage::Standing)
+}
+
+/// Where a recruit from a hotel stands first, and the way he walks out: out of
+/// the side of its lot that faces its claim, toward the claim.
+pub fn hotel_door(terrain: &Terrain, hotel: &Building, spacing: f32) -> (Vec2, Vec2) {
+    let claim = terrain.claims.iter().find(|claim| Some(claim.id) == hotel.claim).map_or(hotel.pos, |c| c.pos);
+    let out = if claim.x < hotel.pos.x { vec2(-1.0, 0.0) } else { vec2(1.0, 0.0) };
+    (terrain.nearest_open(hotel.pos + out * (LOT / 2.0 + spacing + 1.0)), out)
 }
 
 /// What a recruit of `kind` costs `team`: less with a saloon.
@@ -347,7 +521,8 @@ const FIRES: [(f32, f32); 2] = [(-7.0, -14.0), (8.0, -6.0)];
 /// a ruin; and over it, the work done while it goes up and its hit points once
 /// hurt.
 pub fn draw(d: &mut DrawList, building: &Building, tick: u32, tuning: &BuildingsTuning) {
-    let flip = building.team == Team::Red;
+    // A fort's buildings are mirrored with it; a claim's upgrades are not.
+    let flip = building.team == Team::Red && building.claim.is_none();
     let id = building.id;
     let side = if flip { -1.0 } else { 1.0 };
     if building.stage != Stage::Lot {

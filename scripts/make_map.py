@@ -53,6 +53,7 @@ fc, fr = FORT_BLUE
 clear.append((fc + 3, fr + 3, 7))
 for _, c, r in CLAIMS:
     clear.append((c + 1, r + 1, 6))
+    clear.append((c - 5, r + 1, 3))
 
 
 def is_clear(c, r):
@@ -147,6 +148,20 @@ for kind, c, r in CLAIMS:
             for dr in (-2, -1):
                 put(cc + dc, rr + dr, "B")
 
+# Each claim's lot for its upgrade, 3x3 solid cells beside its ring on the side
+# of its half's fort, level with it, the spawn `upgrade` on its top-left: the
+# game gives each lot to the claim nearest it. Red's are the twins of blue's.
+# The middle claim has none: a lot on one side of it would be in one side's way.
+for kind, c, r in CLAIMS[1:]:
+    left, top = c - 6, r
+    for rr in range(top, top + 3):
+        for cc in range(left, left + 3):
+            for x, y in ((cc, rr), (W - 1 - cc, H - 1 - rr)):
+                assert grid[y][x] in ".,-|o", (x, y, grid[y][x])
+            put_both(cc, rr, "L")
+    put(left, top, "5")
+    put(W - 3 - left, H - 3 - top, "5")
+
 # Loose cover in the open.
 fence_h(44, 64, 6)
 fence_v(68, 38, 5)
@@ -213,7 +228,7 @@ def search(start, goal):
                 nc, nr = c + dc, r + dr
                 if not (2 <= nc < W - 2 and 2 <= nr < H - 2):
                     continue
-                if grid[nr][nc] in "#FAZBL1234":
+                if grid[nr][nc] in "#FAZBL12345":
                     continue
                 step = (1.414 if dc and dr else 1.0) * (1.0 + 2.5 * smooth(nc, nr, 6, 77))
                 # Keep off the rock's foot.
@@ -342,6 +357,7 @@ legend 1 = lot + gunsmith
 legend 2 = lot + powder_house
 legend 3 = lot + livery
 legend 4 = lot + saloon
+legend 5 = lot + upgrade
 legend A = fort + fort_blue
 legend Z = fort + fort_red
 legend g = sand + gold
@@ -359,7 +375,7 @@ with open("assets/world.map", "w", newline="\n") as f:
 
 # The minimap: one pixel for 25x25 world pixels, 64x38, the cell under each
 # pixel's middle. `R` rock, `O` sand, `J` trail, `a` grass, `g` rail, `o` fort ground, its lots and the claims' buildings.
-MINI = {"#": "R", "_": "g", "F": "o", "A": "o", "Z": "o", "B": "o", "L": "o", "1": "o", "2": "o", "3": "o", "4": "o", ":": "J", ",": "a"}
+MINI = {"#": "R", "_": "g", "F": "o", "A": "o", "Z": "o", "B": "o", "L": "o", "1": "o", "2": "o", "3": "o", "4": "o", "5": "o", ":": "J", ",": "a"}
 with open("assets/minimap.sprites", "w", newline="\n") as f:
     f.write("# The minimap's ground. Written by scripts/make_map.py.\n")
     f.write("sprite minimap\n")

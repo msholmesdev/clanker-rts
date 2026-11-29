@@ -2,7 +2,7 @@
 # changes one for one run, and `cargo play` applies an edit when it is saved.
 
 # `title`, or a start of src/scenarios.rs: match, skirmish, cover, path, crowd, claim, siege,
-# dynamite, wagons, base.
+# dynamite, wagons, base, upgrades.
 start = "title"
 
 [view]
@@ -123,6 +123,12 @@ saloon_cost = 0.85  # with a saloon, recruits cost this share
 saloon_mend = 0.5   # and men come back in this share of mend_every
 powder_sticks = 5   # a burning powder house blows as this many sticks of this damage
 powder_damage = 6.0
+hold_steps = 1800   # steps a side holds a claim before it can upgrade it, on the claim's lot: 30 s
+mill = 200          # what each upgrade costs: the stamp mill pays mill_pay times the claim's pay,
+stockade = 175      # the stockade cuts shots at its men in the ring and keeps the claim from being taken,
+hotel = 225         # and the hotel recruits, with the claim selected
+mill_pay = 2.0
+stockade_cover = 0.5
 
 [tnt]
 speed = 110.0       # pixels a second a stick flies
@@ -141,7 +147,8 @@ red = true          # whether it plays red, and blue too, for self-play
 blue = false
 think_every = 30    # steps between a side's thoughts
 # The plan: kinds to recruit and buildings to build, in order, then again (built ones skipped).
-plan = ["pistolero", "gunsmith", "rifleman", "pistolero", "powder_house", "rifleman", "dynamiter", "livery", "gunner", "saloon", "rifleman", "gatling", "dynamiter"]
+# An upgrade goes on a claim held long enough, its step skipped when there is none.
+plan = ["pistolero", "gunsmith", "rifleman", "pistolero", "mill", "powder_house", "rifleman", "dynamiter", "livery", "stockade", "gunner", "saloon", "rifleman", "hotel", "gatling", "dynamiter"]
 guard_fort = 140.0  # pixels from its fort, and a claim it holds, an enemy is a threat
 guard_claim = 60.0
 attack_ratio = 1.4  # it attacks when free squads are worth this times the enemy's army

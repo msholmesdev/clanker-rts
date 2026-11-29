@@ -16,6 +16,9 @@ wall shows its face, standing up from where it is on the ground.
   its 24, its origin on the lot's middle: frame 0 standing, 1 its frame of
   timbers going up, 2 the ruin, 3 the empty lot, pegged out:
   `buildings::frame`.
+- `mill_blue`, `stockade_blue`, `hotel_blue`, the claims' upgrades, the same
+  size and frames, in the forts' file, each on its claim's lot beside the
+  claim's building: never mirrored for red, as a claim is either side's.
 - `gold_claim`, `water_tower`, `depot`: each stands at the back of its claim's
   ring, its origin below it on the claim's middle, so men on the claim stand in
   front of it. `FLAGS` prints where each claim's flag goes, for
@@ -903,6 +906,208 @@ BUILDINGS = [
 ]
 
 
+def mill():
+    """A stamp mill: a tall shed of boards under the team's roof, its stamps
+    in their frame under a lean-to, an iron stack smoking, the ore chute and a
+    cart of ore in front."""
+    c = Canvas(BW, BH)
+    # The tall shed on the left, its gable to the south.
+    planks_v(c, 4, 22, 16, FOOT + 1)
+    for y in range(6, 17):
+        hw = 2 + (y - 6) * 0.85
+        x0, x1 = int(13 - hw), int(13 + hw)
+        for x in range(x0, x1):
+            if x - x0 < 2:
+                ch = "P"
+            elif x1 - 1 - x < 2:
+                ch = "B"
+            else:
+                ch = "b" if (x + y) % 4 else "B"
+            c.px(x, y, ch)
+    for x in range(2, 24):
+        c.px(x, 16, "P" if x < 13 else "b")
+        c.px(x, 17, "B")
+    # A window high in the gable, and the shed's door.
+    window(c, 11, 10, 4, 3)
+    for y in range(32, FOOT):
+        for x in range(8, 14):
+            c.px(x, y, "W" if x in (8, 13) or y == 32 else "H")
+    c.px(12, 38, "L")
+    # The iron stack, its cap, and its smoke's soot.
+    for y in range(2, 26):
+        c.px(29, y, "L" if y > 3 else "G")
+        c.px(30, y, "g")
+        c.px(31, y, "G")
+    for x in range(28, 33):
+        c.px(x, 3, "G")
+    c.px(28, 1, "k")
+    c.px(30, 0, "k")
+    # The lean-to over the stamps, sloping down to the right.
+    for x in range(21, 37):
+        y = 23 + (x - 21) // 5
+        c.px(x, y, "P" if x < 26 else "b")
+        c.px(x, y + 1, "B")
+    for x in (22, 35):
+        for y in range(25, FOOT):
+            c.px(x, y, "W")
+    # The stamps: a beam, five iron rods with their heads, the mortar box.
+    for x in range(23, 35):
+        c.px(x, 28, "o")
+        c.px(x, 29, "W")
+    for i, x in enumerate(range(24, 34, 2)):
+        lift = (i % 2) * 2
+        for y in range(29, 37 - lift):
+            c.px(x, y, "L" if y < 31 else "g")
+        c.px(x, 37 - lift, "G")
+        c.px(x, 38 - lift, "G")
+    for y in range(39, FOOT):
+        for x in range(23, 35):
+            c.px(x, y, "W" if y == 39 or x in (23, 34) else ("o" if y % 2 else "h"))
+    # The chute from the shed to the stamps.
+    for i in range(8):
+        c.px(15 + i, 25 + i // 2, "O")
+        c.px(15 + i, 26 + i // 2, "W")
+    # A cart of ore in front.
+    for y in range(40, FOOT + 1):
+        for x in range(14, 21):
+            if y == 40:
+                ch = "Z" if x % 2 else "y"
+            else:
+                ch = "G" if y == FOOT or x in (14, 20) else "g"
+            c.px(x, y, ch)
+    c.px(15, FOOT + 1, "k")
+    c.px(19, FOOT + 1, "k")
+    return c.rows()
+
+
+def stockade():
+    """A blockhouse of logs, its upper floor jutting over the lower, loopholes
+    in both, under the team's roof and pennant, stakes by its foot."""
+    c = Canvas(BW, BH)
+
+    def logs(x0, x1, y0, y1):
+        for y in range(y0, y1):
+            row = y - y0
+            for x in range(x0, x1):
+                ch = "W" if row % 3 == 2 else ("O" if row % 3 == 0 else "o")
+                if x == x0:
+                    ch = "J" if row % 3 != 2 else "h"
+                if x == x1 - 1:
+                    ch = "W"
+                c.px(x, y, ch)
+        for x in range(x0, x1):
+            c.px(x, y1 - 1, "W")
+
+    logs(9, 31, 29, FOOT + 1)
+    # The upper floor, wider, and its shadow under it.
+    logs(5, 35, 15, 29)
+    for x in range(9, 31):
+        c.px(x, 29, "H")
+    for x in (5, 34):
+        c.px(x, 29, "W")
+    # Loopholes.
+    for x0, y0 in ((9, 20), (18, 20), (27, 20), (13, 34), (25, 34)):
+        for x in range(x0, x0 + 4):
+            c.px(x, y0, "k")
+    # The door, iron-banded.
+    for y in range(36, FOOT):
+        for x in range(18, 23):
+            c.px(x, y, "G" if y in (38, 42) else ("h" if x < 22 else "H"))
+        c.px(17, y, "W")
+        c.px(23, y, "W")
+    # The roof: a pyramid of the team's shingles.
+    for j in range(9):
+        y = 14 - j
+        half = 17 - 2 * j
+        for x in range(20 - half, 20 + half):
+            left = x < 20
+            ch = ("b" if left else "B") if j % 2 == 0 else ("P" if left else "b")
+            if j == 0:
+                ch = "B"
+            if x == 20 - half:
+                ch = "P" if j else "B"
+            c.px(x, y, ch)
+    # The pennant.
+    for y in range(0, 7):
+        c.px(20, y, "g")
+    for y, w in ((0, 6), (1, 5), (2, 3)):
+        for x in range(21, 21 + w):
+            c.px(x, y, "P" if y == 0 else "b")
+    # Stakes at its foot, either side of the door.
+    for x0 in (1, 32):
+        for x in range(x0, x0 + 7, 3):
+            for y in range(37, FOOT + 1):
+                cols = [".", "O", "."] if y == 37 else ["O", "o", "W"]
+                for k, col in enumerate(cols):
+                    if col != ".":
+                        c.px(x + k, y, col)
+    return c.rows()
+
+
+def hotel():
+    """Three floors of clapboard under a pitched roof and a chimney, a sign
+    board, rows of windows, the team's porch roof on posts, a boardwalk."""
+    c = Canvas(BW, BH)
+    planks_h(c, 4, 36, 10, FOOT + 1)
+    # The roof, pitched to a ridge, its gable end dark.
+    for j in range(6):
+        y = 9 - j
+        for x in range(3 + 2 * j, 37 - 2 * j):
+            c.px(x, y, "W" if j == 0 else ("H" if x % 4 == 0 else "h"))
+    for x in range(3, 37):
+        c.px(x, 10, "W")
+    # The chimney.
+    for y in range(0, 7):
+        for x in range(28, 31):
+            c.px(x, y, "R" if y % 2 else "r")
+    c.px(28, 0, "Q")
+    # Two floors of windows, shuttered in the team's color.
+    for y0 in (12, 20):
+        for x0 in (7, 15, 23, 31):
+            if x0 == 31:
+                x0 = 30
+            window(c, x0, y0, 3, 4, lit=(x0 == 15 and y0 == 20))
+            c.px(x0 - 1, y0 + 1, "b")
+            c.px(x0 - 1, y0 + 2, "B")
+            c.px(x0 + 3, y0 + 1, "b")
+            c.px(x0 + 3, y0 + 2, "B")
+    # The sign board between the floors.
+    for y in range(26, 30):
+        for x in range(10, 30):
+            if y in (26, 29) or x in (10, 29):
+                ch = "W"
+            elif y in (27, 28) and x % 3 != 0 and 12 <= x <= 27:
+                ch = "w"
+            else:
+                ch = "o"
+            c.px(x, y, ch)
+    # The porch roof and its posts.
+    for x in range(2, 38):
+        c.px(x, 30, "P")
+        c.px(x, 31, "b" if x % 3 else "B")
+        c.px(x, 32, "B")
+    for x in (4, 35):
+        for y in range(33, FOOT - 1):
+            c.px(x, y, "W")
+    # The ground floor: two lit windows and the double door.
+    window(c, 7, 35, 5, 4, lit=True)
+    window(c, 28, 35, 5, 4, lit=True)
+    for y in range(34, FOOT - 1):
+        for x in range(16, 24):
+            c.px(x, y, "W" if x in (16, 19, 20, 23) or y == 34 else ("G" if y < 37 else "h"))
+    c.px(18, 39, "y")
+    c.px(21, 39, "y")
+    boardwalk(c, 2, 38)
+    return c.rows()
+
+
+UPGRADES = [
+    ("mill", mill, "mill"),
+    ("stockade", stockade, "stockade"),
+    ("hotel", hotel, "hotel"),
+]
+
+
 def sprite(name, origin, frames, extra=""):
     out = [f"\nsprite {name}\norigin {origin[0]} {origin[1]}\n{extra}"]
     for i, rows in enumerate(frames):
@@ -923,6 +1128,10 @@ fort_file.append("\n# The fort's buildings, 40x48, the origin on the middle of t
 fort_file.append("# standing, 1 going up, 2 the ruin, 3 the empty lot: `buildings::frame`.\n")
 for i, (name, draw, kind) in enumerate(BUILDINGS):
     frames = [draw(), rising(50 + i), ruin(60 + i, kind), lot()]
+    fort_file += sprite(f"{name}_blue", (20, 34), frames)
+fort_file.append("\n# The claims' upgrades, on the claims' lots, the same.\n")
+for i, (name, draw, kind) in enumerate(UPGRADES):
+    frames = [draw(), rising(70 + i), ruin(80 + i, kind), lot()]
     fort_file += sprite(f"{name}_blue", (20, 34), frames)
 with open("assets/forts.sprites", "w", newline="\n") as f:
     f.writelines(fort_file)

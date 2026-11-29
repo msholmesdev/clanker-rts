@@ -4,7 +4,7 @@
 //!
 //! The recruit buttons are always on the panel: blue has one fort, so there is
 //! nothing to select first. With the fort selected, the build buttons take the
-//! place of what is selected.
+//! place of what is selected, and with a claim of blue's, its upgrades.
 
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -39,6 +39,8 @@ pub enum Action {
     Stance,
     /// Blue starts the building on its lot, for its cost.
     Build { building: buildings::Kind },
+    /// Blue starts the upgrade on the selected claim's lot, for its cost.
+    Upgrade { kind: buildings::Kind },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -80,7 +82,10 @@ const BUILD_STEP: f32 = 32.0;
 /// greyed. Then Stop, Throw and the stance, greyed with no squad or no
 /// dynamiters selected; the stance's label is the first selected squad's
 /// stance. With the fort selected, a build button a building, with its cost,
-/// how far it is up while it goes up, or OK once it stands.
+/// how far it is up while it goes up, or OK once it stands. With a claim of
+/// blue's selected, an upgrade button an upgrade, the same, but the seconds
+/// left to hold the claim before it can take one, and a dash for those not on
+/// its lot while another is.
 pub fn buttons(world: &World) -> Vec<Button> {
     let money = world.economy.money(Team::Blue);
     let mut list: Vec<Button> = Kind::ALL
@@ -105,7 +110,7 @@ pub fn buttons(world: &World) -> Vec<Button> {
         .collect();
     if world.control.fort {
         let bt = &world.tuning.buildings;
-        for (i, &kind) in buildings::Kind::ALL.iter().enumerate() {
+        for (i, &kind) in buildings::Kind::FORT.iter().enumerate() {
             let Some(building) = buildings::of(&world.terrain, Team::Blue, kind) else { continue };
             let label = match building.stage {
                 Stage::Lot | Stage::Ruin => bt.cost(kind).to_string(),
@@ -118,6 +123,28 @@ pub fn buttons(world: &World) -> Vec<Button> {
                 icon: Some(kind.icon()),
                 action: Action::Build { building: kind },
                 enabled: buildings::can_build(world, Team::Blue, kind),
+            });
+        }
+    }
+    if let Some(claim) = world.control.claim
+        && let Some(lot) = buildings::lot_of(&world.terrain, claim)
+    {
+        let bt = &world.tuning.buildings;
+        let left = buildings::hold_left(&world.terrain, Team::Blue, claim, bt).unwrap_or(0);
+        for (i, &kind) in buildings::Kind::CLAIM.iter().enumerate() {
+            let label = match lot.stage {
+                Stage::Lot | Stage::Ruin if left > 0 => format!("{}s", left.div_ceil(60)),
+                Stage::Lot | Stage::Ruin => bt.cost(kind).to_string(),
+                _ if lot.kind != kind => "-".to_string(),
+                Stage::Rising { left } => format!("{}%", 100 - left * 100 / bt.build_steps.max(1)),
+                Stage::Standing => "OK".to_string(),
+            };
+            list.push(Button {
+                rect: Rect::new(BUILD_X + i as f32 * BUILD_STEP, VIEW_H + 4.0, RECRUIT_W, 32.0),
+                label,
+                icon: Some(kind.icon()),
+                action: Action::Upgrade { kind },
+                enabled: buildings::can_upgrade(world, Team::Blue, claim, kind),
             });
         }
     }
@@ -206,7 +233,7 @@ pub const CONTROLS: [(&str, &str); 10] = [
     ("Left click, drag", "select squads; Shift adds"),
     ("Right click", "move there; on red: attack"),
     ("Shift+right", "queue it after the last order"),
-    ("Panel buttons", "recruit; click your fort: build"),
+    ("Panel buttons", "recruit; click fort or claim: build"),
     ("THROW, click", "dynamiters blast the spot"),
     ("STANCE", "idle squads hold, fight or flee"),
     ("Minimap", "click: look; right click: send"),
@@ -286,7 +313,7 @@ fn draw_money(d: &mut DrawList, world: &World) {
     let et = &world.tuning.economy;
     let money = world.economy.money(Team::Blue);
     d.text(vec2(MONEY_X, VIEW_H + 6.0), format!("${money}"), GOLD).tag("hud", 0);
-    let per_minute = economy::income(&world.terrain, et, Team::Blue) * 3600 / et.pay_every.max(1);
+    let per_minute = economy::income(&world.terrain, &world.tuning, Team::Blue) * 3600 / et.pay_every.max(1);
     d.text(vec2(MONEY_X, VIEW_H + 18.0), format!("+{per_minute}"), DIM).tag("hud", 0);
     d.text(vec2(MONEY_X, VIEW_H + 28.0), "a min", DIM).tag("hud", 0);
 }
@@ -333,6 +360,18 @@ fn draw_selection(d: &mut DrawList, world: &World) {
     match selected.as_slice() {
         // The build buttons are there.
         [] if world.control.fort => {}
+        // The upgrade buttons, and what the claim brings in a minute.
+        [] if world.control.claim.is_some() => {
+            let Some(claim) = world.control.claim.and_then(|id| world.terrain.claims.iter().find(|c| c.id == id))
+            else {
+                return;
+            };
+            let et = &world.tuning.economy;
+            let pay = buildings::claim_pay(&world.terrain, claim, et.pay(claim.kind), &world.tuning.buildings);
+            let x = BUILD_X + 3.0 * BUILD_STEP + 2.0;
+            d.text(vec2(x, y + 14.0), format!("+{}", pay * 3600 / et.pay_every.max(1)), DIM).tag("hud", 0);
+            d.text(vec2(x, y + 24.0), "/min", DIM).tag("hud", 0);
+        }
         [] => {
             d.text(vec2(x, y), "Drag to select,", DIM).tag("hud", 0);
             d.text(vec2(x, y + 11.0), "right-click: go.", DIM).tag("hud", 0);

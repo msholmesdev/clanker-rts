@@ -181,10 +181,15 @@ impl World {
             Action::Throw => self.control.aiming = !self.control.aiming,
             Action::Stance => control::turn_stance(&self.control, &mut self.squads),
             Action::Recruit { kind } => {
-                economy::recruit(self, Team::Blue, kind, events);
+                economy::recruit_at(self, Team::Blue, kind, self.control.claim, events);
             }
             Action::Build { building } => {
                 buildings::build(self, Team::Blue, building, events);
+            }
+            Action::Upgrade { kind } => {
+                if let Some(claim) = self.control.claim {
+                    buildings::upgrade(self, Team::Blue, claim, kind, events);
+                }
             }
         }
     }
@@ -199,13 +204,13 @@ impl World {
 
 impl Game for World {
     const NAME: &'static str = "rts";
+    /// The window's, the page's and the macOS app's name.
+    const TITLE: &'static str = "Claim Jumpers";
 
     /// Every file in `assets/`, by its path from that folder.
     const ASSETS: &'static [AssetFile<'static>] = &[
         AssetFile { name: "palette.txt", bytes: include_bytes!("../assets/palette.txt") },
         AssetFile { name: "units.sprites", bytes: include_bytes!("../assets/units.sprites") },
-    /// The window's, the page's and the macOS app's name.
-    const TITLE: &'static str = "Claim Jumpers";
         AssetFile { name: "units_red.sprites", bytes: include_bytes!("../assets/units_red.sprites") },
         AssetFile { name: "wagons.sprites", bytes: include_bytes!("../assets/wagons.sprites") },
         AssetFile { name: "wagons_red.sprites", bytes: include_bytes!("../assets/wagons_red.sprites") },
@@ -311,6 +316,7 @@ impl Game for World {
                     &self.prev_input,
                     self.tick,
                     &self.tuning.view,
+                    self.tuning.economy.claim_radius,
                     events,
                 );
                 if let Some(action) = action {
@@ -331,6 +337,7 @@ impl Game for World {
                 wagons::step(&mut self.wagons, &self.squads, self.clock);
                 economy::step(&mut self.economy, &mut self.squads, &mut self.terrain, &self.tuning, self.tick, events);
                 control::prune(&mut self.control, &self.squads);
+                control::prune_claim(&mut self.control, &self.terrain);
                 ai::prune(&mut self.ai, &self.squads);
                 if let Some(fort) = self.terrain.forts.iter().find(|fort| fort.hp <= 0.0) {
                     let screen = if fort.team == Team::Red { Screen::Won } else { Screen::Lost };
@@ -345,11 +352,12 @@ impl Game for World {
         d.clear(Color::hex(0x1a1c2c));
         d.camera(self.control.camera);
         self.terrain.draw(d, self.control.camera, self.tick, self.tuning.forts.hp, &self.tuning.buildings);
-        economy::draw_claims(d, &self.terrain, &self.tuning.economy, self.tick);
+        economy::draw_claims(d, &self.terrain, &self.tuning, self.tick);
         tnt::draw_craters(d, &self.combat.tnt, self.clock);
         combat::draw_fallen(d, &self.combat);
         wagons::draw_dust(d, &self.wagons, self.clock);
         control::draw_fort_mark(d, &self.control, &self.terrain);
+        control::draw_claim_mark(d, &self.control, &self.terrain, self.tuning.economy.claim_radius);
         figures::draw(d, &self.squads, &self.control.selected, &self.tuning.squads);
         combat::draw_tracers(d, &self.combat);
         tnt::draw(d, &self.combat.tnt, self.clock);
@@ -488,9 +496,25 @@ impl Game for World {
             if self.terrain.open(building.pos) {
                 return Err(format!("{:?}'s {} stands on open ground", building.team, building.kind.name()));
             }
+            let on_claim = building.kind.on_claim();
+            if building.claim.is_some() != on_claim {
+                return Err(format!("{:?}'s {} is on the wrong lot", building.team, building.kind.name()));
+            }
+            if let Some(id) = building.claim
+                && building.up()
+                && !self.terrain.claims.iter().any(|claim| claim.id == id && claim.owner == Some(building.team))
+            {
+                return Err(format!("{:?}'s {} is up on claim {id}, which it does not hold", building.team, building.kind.name()));
+            }
         }
-        if self.control.fort && !self.control.selected.is_empty() {
-            return Err("the fort and squads are selected together".into());
+        let chosen = [self.control.fort, self.control.claim.is_some(), !self.control.selected.is_empty()];
+        if chosen.iter().filter(|chosen| **chosen).count() > 1 {
+            return Err(format!("more than one of the fort, a claim and squads are selected: {chosen:?}"));
+        }
+        if let Some(id) = self.control.claim
+            && !self.terrain.claims.iter().any(|claim| claim.id == id && claim.owner == Some(Team::Blue))
+        {
+            return Err(format!("claim {id} is selected but blue does not hold it"));
         }
         let fallen = self.terrain.forts.iter().find(|fort| fort.hp <= 0.0).map(|fort| fort.team);
         let over = match self.screen {
@@ -530,7 +554,8 @@ impl Game for World {
     fn goals(&self, goals: &mut Goals) {
         goals.reach("claim_taken", self.terrain.claims.iter().any(|claim| claim.owner == Some(Team::Blue)));
         goals.reach("recruited", self.squads_of(Team::Blue).count() > 3);
-        goals.reach("built", self.terrain.buildings.iter().any(|b| b.team == Team::Blue && b.up()));
+        goals.reach("built", self.terrain.buildings.iter().any(|b| b.claim.is_none() && b.team == Team::Blue && b.up()));
+        goals.reach("upgraded", self.terrain.buildings.iter().any(|b| b.claim.is_some() && b.team == Team::Blue && b.up()));
         goals.reach("won", self.screen == Screen::Won);
     }
 }

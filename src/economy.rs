@@ -1,12 +1,13 @@
 //! Held ground: claims taken by standing on them, the pay they bring, each
-//! side's money, recruiting at the fort, and men back for a squad that stands
-//! by its own fort. The claims themselves are in `terrain`; their state of
+//! side's money, recruiting at the fort or a hotel, and men back for a squad
+//! that stands by its own fort. A claim's stockade keeps it from being taken,
+//! and its upgrade burns when it is. The claims themselves are in `terrain`; their state of
 //! taking is on them, and their drawing is here.
 
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::buildings;
+use crate::buildings::{self, Building, Stage};
 use crate::control::spread;
 use crate::squads::{Kind, Man, Order, Squad, SquadsTuning, Team};
 use crate::terrain::{Claim, ClaimKind, Terrain};
@@ -78,11 +79,16 @@ pub fn inside(claim: &Claim, p: Vec2, radius: f32) -> bool {
     x * x + y * y <= 1.0
 }
 
-/// What `team` is paid each pay: its claims and its fort.
-pub fn income(terrain: &Terrain, tuning: &EconomyTuning, team: Team) -> u32 {
-    let claims: u32 =
-        terrain.claims.iter().filter(|claim| claim.owner == Some(team)).map(|claim| tuning.pay(claim.kind)).sum();
-    claims + tuning.fort
+/// What `team` is paid each pay: its claims, more with a mill, and its fort.
+pub fn income(terrain: &Terrain, tuning: &Tuning, team: Team) -> u32 {
+    let et = &tuning.economy;
+    let claims: u32 = terrain
+        .claims
+        .iter()
+        .filter(|claim| claim.owner == Some(team))
+        .map(|claim| buildings::claim_pay(terrain, claim, et.pay(claim.kind), &tuning.buildings))
+        .sum();
+    claims + et.fort
 }
 
 /// What a man back costs a squad of `kind`.
@@ -90,7 +96,8 @@ pub fn man_cost(tuning: &SquadsTuning, share: f32, kind: Kind) -> u32 {
     (tuning.of(kind).cost as f32 * share).round() as u32
 }
 
-/// The claims taken, the pay, and the men back by the forts.
+/// The claims taken, their upgrades burnt with them, the pay, and the men back
+/// by the forts.
 pub fn step(
     economy: &mut Economy,
     squads: &mut [Squad],
@@ -100,7 +107,14 @@ pub fn step(
     events: &mut Vec<Event>,
 ) {
     let et = &tuning.economy;
+    // A claim whose stockade stands is not taken.
+    let guarded: Vec<u32> =
+        terrain.claims.iter().filter(|claim| buildings::guarded(terrain, claim)).map(|claim| claim.id).collect();
+    let mut lost = Vec::new();
     for claim in &mut terrain.claims {
+        if claim.owner.is_some() {
+            claim.held = claim.held.saturating_add(1);
+        }
         let here = |team: Team| squads.iter().any(|squad| squad.team == team && inside(claim, squad.pos, et.claim_radius));
         match (here(Team::Blue), here(Team::Red)) {
             // Both: contested, nothing moves.
@@ -116,13 +130,17 @@ pub fn step(
                 if claim.owner == Some(team) {
                     claim.taker = None;
                     claim.progress = 0;
+                } else if guarded.contains(&claim.id) {
+                    // Held off by the stockade: nothing moves.
                 } else if claim.taker == Some(team) {
                     claim.progress += 1;
                     if claim.progress >= et.take_steps {
                         claim.owner = Some(team);
                         claim.taker = None;
                         claim.progress = 0;
+                        claim.held = 0;
                         events.push(Event::ClaimTaken { claim: claim.id, team });
+                        lost.push(claim.id);
                     }
                 } else {
                     claim.taker = Some(team);
@@ -132,9 +150,13 @@ pub fn step(
         }
     }
 
+    for claim in lost {
+        buildings::burn_upgrade(&mut terrain.buildings, claim, events);
+    }
+
     if et.pay_every > 0 && tick.is_multiple_of(et.pay_every) {
         for team in [Team::Blue, Team::Red] {
-            let amount = income(terrain, et, team);
+            let amount = income(terrain, tuning, team);
             economy.money[team.index()] += amount;
             events.push(Event::Paid { team, amount });
         }
@@ -163,20 +185,31 @@ pub fn step(
     }
 }
 
-/// A squad of `kind` recruited by `team`, if it has the buildings the kind
-/// needs and the money, less with a saloon: it comes out of the fort's gate and
-/// walks a little way out to a free spot. Its id.
+/// A squad of `kind` recruited by `team` at its fort's gate, if it has the
+/// buildings the kind needs and the money, less with a saloon. Its id.
 pub fn recruit(world: &mut World, team: Team, kind: Kind, events: &mut Vec<Event>) -> Option<u32> {
+    recruit_at(world, team, kind, None, events)
+}
+
+/// A squad of `kind` recruited by `team`, as `recruit`, but out of the hotel
+/// of its on the claim `hotel` when that stands: it comes out of the gate or
+/// the hotel's door and walks a little way out to a free spot. Its id.
+pub fn recruit_at(world: &mut World, team: Team, kind: Kind, hotel: Option<u32>, events: &mut Vec<Event>) -> Option<u32> {
     let cost = buildings::recruit_cost(world, team, kind);
     let fort = world.terrain.fort(team);
     let locked = !buildings::unlocked(&world.terrain, team, kind);
     if fort.hp <= 0.0 || locked || world.economy.money(team) < cost {
         return None;
     }
-    let gate = fort.gate();
-    let out = fort.out();
-    let spots = spread(gate + out * 36.0, 9, &world.terrain);
     let spacing = world.tuning.squads.spacing;
+    let door = hotel.and_then(|claim| buildings::hotel(&world.terrain, team, claim));
+    // Where the men stand first, a little out so none is in the walls, and the way out.
+    let (start, out) = match door {
+        Some(hotel) => buildings::hotel_door(&world.terrain, hotel, spacing),
+        None => (fort.gate() + fort.out() * (spacing + 1.0), fort.out()),
+    };
+    // The free spots 36 out of the gate, or the door.
+    let spots = spread(start + out * (35.0 - spacing), 9, &world.terrain);
     // The first spot no squad of its side stands on or is walking to.
     let taken = |p: Vec2| {
         world.squads_of(team).any(|squad| {
@@ -186,8 +219,6 @@ pub fn recruit(world: &mut World, team: Team, kind: Kind, events: &mut Vec<Event
     };
     let rally = spots.iter().copied().find(|p| !taken(*p)).unwrap_or(spots[0]);
     world.economy.money[team.index()] -= cost;
-    // The men stand in a column in the gate, a little out so none is in the walls.
-    let start = gate + out * (spacing + 1.0);
     let id = world.spawn(team, kind, start);
     if let Some(squad) = world.squads.iter_mut().find(|squad| squad.id == id) {
         squad.order(Order::Move { to: rally }, false);
@@ -218,10 +249,43 @@ const RING: [(f32, f32); 16] = [
 
 const NEUTRAL: Color = Color::rgba(244, 240, 228, 150);
 
+/// The stakes of a stockade round a claim's ring, a little outside it: all
+/// of them standing, as many as are up going up, stumps for its ruin. None at
+/// the back, where the claim's building is, or at the front, its way in.
+fn draw_stakes(d: &mut DrawList, claim: &Claim, lot: &Building, radius: f32, build_steps: u32) {
+    const N: u32 = 28;
+    let (count, tall) = match lot.stage {
+        Stage::Standing => (N, 6.0),
+        Stage::Rising { left } => ((N * build_steps.saturating_sub(left)) / build_steps.max(1), 6.0),
+        Stage::Ruin => (N, 2.0),
+        Stage::Lot => return,
+    };
+    let r = radius + 4.0;
+    for k in (0..N).take(count as usize) {
+        let a = k as f32 * std::f32::consts::TAU / N as f32;
+        let (x, y) = (a.cos(), a.sin());
+        if (y < -0.5 && x.abs() < 0.6) || (y > 0.9) {
+            continue;
+        }
+        let p = claim.pos + vec2(x * r, y * r * 0.75);
+        let (px, py) = (p.x.floor(), p.y.floor());
+        let ruin = lot.stage == Stage::Ruin;
+        d.rect(Rect::new(px, py - tall, 2.0, tall), Color::hex(if ruin { 0x3a2218 } else { 0x7a4c2c }))
+            .tag("stake", claim.id);
+        d.rect(Rect::new(px + 1.0, py - tall, 1.0, tall), Color::hex(0x4a2c1c)).tag("stake", claim.id);
+        if !ruin {
+            d.rect(Rect::new(px, py - tall - 1.0, 1.0, 1.0), Color::hex(0xb07a48)).tag("stake", claim.id);
+        }
+    }
+}
+
 /// The claims: a ring in the holder's color, turning slowly so it reads as a
 /// place and not a rock; while a side takes it, the ring fills in that side's
-/// color from the top, and stands still. Then the claim and its flag.
-pub fn draw_claims(d: &mut DrawList, terrain: &Terrain, tuning: &EconomyTuning, tick: u32) {
+/// color from the top, and stands still. Then a stockade's stakes, the claim
+/// and its flag.
+pub fn draw_claims(d: &mut DrawList, terrain: &Terrain, tuning: &Tuning, tick: u32) {
+    let build_steps = tuning.buildings.build_steps;
+    let tuning = &tuning.economy;
     for claim in &terrain.claims {
         let base = claim.owner.map_or(NEUTRAL, Team::color);
         let radius = tuning.claim_radius;
@@ -245,6 +309,9 @@ pub fn draw_claims(d: &mut DrawList, terrain: &Terrain, tuning: &EconomyTuning, 
                     }
                 }
             }
+        }
+        if let Some(lot) = buildings::lot_of(terrain, claim.id).filter(|lot| lot.kind == buildings::Kind::Stockade) {
+            draw_stakes(d, claim, lot, tuning.claim_radius, build_steps);
         }
         d.sprite(claim.kind.sprite(), claim.pos).tag("claim", claim.id);
         let frame = match claim.owner {

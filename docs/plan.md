@@ -2,10 +2,10 @@
 
 ## Status
 
-Written by session 9, 2026-11-29. Read this first, then the milestone in hand.
+Written by session 10, 2026-11-29. Read this first, then the milestone in hand.
 
-- **M8, buildings at the fort**, is done (see "M8 as built" at the end). Next is **M9, claim upgrades**, which the owner asked for in session 8.
-- M7 is done (see "M7 as built"). M6 is done but for the owner, who has not played or listened to M6, M7 or M8 yet; what the owner finds comes before M9.
+- **M9, claim upgrades**, is done (see "M9 as built" at the end): every milestone the owner has asked for is built. Next is what the owner finds when they play, and the open items of M9, first the computer's red edge in self-play.
+- M6 to M8 are done (see their "as built"). The owner has not played or listened to M6, M7, M8 or M9 yet.
 - M1 to M5 are done: see "M1 as built" to "M5 as built" below for what each left and how it is checked.
 - Known wrong or thin: see "Open" at the end of each "as built".
 
@@ -85,6 +85,14 @@ Decided in session 9, the owner saying "start m8":
 - An idle squad fires at an enemy squad in range, else the enemy fort, else the nearest enemy building up. The computer's plan (`ai.plan`) holds buildings as well as kinds; a kind it lacks a building for has it build that first and wait. Its attackers burn the enemy buildings within `ai.engage` that no enemy squad stands by, then go on to the fort.
 - The sound `hammer` is a building begun or up, for blue.
 
+Decided in session 10, the owner saying "Start M9":
+
+- Each claim but the middle has a lot of 3x3 solid cells (`lot`, the spawn `upgrade`) beside its ring, level with it, on the side of its half's fort: blue's west of its claims, red's the twins, east. The game gives each lot to the claim nearest it, as a `Building` with `claim` set, kept in `Terrain.buildings` with the fort's. The middle claim has none: a lot on one side of it would be in that side's way. The lots' place was chosen by self-play: lots west of every claim, or blue's and red's in front of and behind theirs, gave red more of the 60 seeds.
+- A claim's holder can build one upgrade on its lot once it has held the claim `buildings.hold_steps` (`Claim.held`, from the step it took it): `buildings::Kind::Mill`, `Stockade` or `Hotel`. It goes up, has hit points and burns as a fort's building does, with the same `build_steps` and `hp`, and burns at once when the claim is taken; a ruin can be built on again, any of the three. The kinds of the fort are `Kind::FORT`, the claim's `Kind::CLAIM`.
+- The stamp mill: the claim pays `mill_pay` times its pay. The stockade: while it stands the claim is not taken, the other side's count standing still; and a shot at a man of its side in the ring from outside the ring is cut by `stockade_cover`, the best of that and the cover on the line; its stakes are drawn round the ring and are not solid. The hotel: with its claim selected, the recruit buttons recruit out of its door, on the side facing the claim, as at the gate; men do not come back there.
+- A left click on a claim blue holds, on no squad, in its ring, on its building or its lot, selects the claim (`Control.claim`): the panel shows the three upgrade buttons where the selection goes, each with its cost, the seconds left to hold the claim, how far up it is, OK, or a dash while another stands, and what the claim brings in a minute. A claim lost is put away. The fort, a claim and squads are never selected together.
+- The computer's plan holds the upgrades as steps (`mill`, `stockade`, `hotel`): a mill on the claim held long enough that pays most, nearest its fort; a stockade or a hotel on the one nearest the enemy's fort; with none ready, the step is skipped. Its recruits come out of its hotel nearest the enemy's fort, but with an enemy within `guard_fort` of its own.
+
 ## Milestones
 
 Each ends with `cargo test` and `cargo lint` passing and its check.
@@ -136,7 +144,7 @@ The map with rocks, fences, barrels, forts and claims, desert ground, the view m
 - The computer builds by its plan. The balance tests and self-play take in what each building is worth.
 - Check: a test a building, of an unlock, of a building's fall; the route rewritten for the unlocks.
 
-### M9, claim upgrades
+### M9, claim upgrades — done
 
 - A claim its holder has held for a while can take one upgrade: the stamp mill (it pays more), the stockade (cover round the ring, and it must burn before the claim can be taken) or the hotel (the holder recruits there as at its gate). An upgrade burns when the claim is lost.
 - The computer upgrades its claims; self-play and the balance tests measure it.
@@ -320,3 +328,20 @@ Open:
 - A building lost has no sound but the powder house's blasts, and no alert or ping.
 - The computer always builds the four in its plan's order and never chooses; its attackers burn buildings only within `engage`, and it does not defend them but as it defends its fort.
 - Recruiting is still at once, so the saloon makes recruits cheaper, not quicker.
+
+## M9 as built
+
+Session 10, 2026-11-29. `cargo test` (104 tests, and the three ignored) and `cargo lint` pass; `cargo sim check` over `match` 1800 frames, `match` with `ai.blue` 3600, `upgrades` 1200, `base` 1200 and the route, and `cargo sim fuzz` of 20 runs over `match` and `upgrades` pass.
+
+- `src/buildings.rs`: the claims' upgrades, `Kind::Mill`, `Stockade` and `Hotel` (`Kind::CLAIM`, `on_claim`), `Building.claim`, `lot_of`, `upgraded`, `hold_left`, `can_upgrade`, `upgrade`, `raise_upgrade`, `burn_upgrade`, `claim_pay`, `guarded`, `stockade_cut`, `hotel`, `hotel_door`; their numbers in `[buildings]`. `Claim.held` in `terrain`, which makes the claims' lots from the spawns. `economy`: the held count, a stockade's claim not taken, the upgrade burnt with its claim, the mill's pay in `income`, `recruit_at` a hotel, the stockade's stakes. `combat` cuts shots by `stockade_cut`. `control`: `Control.claim`, `claim_at`, `prune_claim`, `draw_claim_mark`. `hud`: `Action::Upgrade` and its buttons. `ai`: `upgrade_spot`, the upgrades of the plan, recruiting at a hotel. The `upgrades` start: blue's near gold claim with a mill, its water tower with a stockade, its depot with a hotel, red's near gold with a hotel half up.
+- `tests/upgrades.rs` has the lots, an upgrade from the panel and the mill's pay, the stockade holding off a capture until it burns, its cut, recruiting at a hotel, an upgrade burnt with its claim and the claim put away, the computer's upgrades and its recruits at its hotel, and the engine's checks through an upgrade. The plan test of `tests/ai.rs` skips the upgrades early in a match. `tests/balance.rs` counts each side's upgrades, and `BALANCE_SEEDS=N` plays N seeds.
+- `scripts/make_map.py` writes the claims' lots; `scripts/make_buildings.py` draws `mill_blue` (a board shed under the team's roof, its stamps under a lean-to, an iron stack and a cart of ore), `stockade_blue` (a blockhouse of logs, its upper floor jutting, loopholes, the team's roof and pennant) and `hotel_blue` (three floors of clapboard, shutters of the team's color, a sign board, a porch roof), each with the fort's buildings' frames going up, burnt and empty. `ui.sprites` has their icons, gold bars, stakes and a bed. The route needed its tuning's new numbers and a longer wait at the end; it wins at frame 10705.
+- Self-play: seeds 1 to 20, blue 3, red 17, the median match 14575 frames (14649 in M8); seeds 1 to 60, blue 21, red 39. M8 over seeds 1 to 60 was blue 28, red 30. On M9's map with no upgrades (`buildings.hold_steps` out of reach) it is blue 26, red 32; with the upgrades, each of the three alone, a longer hold, a weaker mill, a dearer or weaker stockade, the order of the two minds' thoughts swapped, red still wins about two in three. The early game is nearly the same in every seed, so the seeds are not independent: red is a few hundred frames ahead to its first stockade in every one looked at, and the upgrades, which pay a side for holding its claims, make that lead last.
+
+Open:
+
+- The computer's red edge with upgrades in self-play, above: not found. The claims' buildings are not twins (each stands at the back of its claim), which is the map's one asymmetry left; it may be that.
+- The owner has not played or heard any of M6 to M9; the costs, `hold_steps` and `mill_pay` are first guesses.
+- A barrel by each claim's lot stands behind the upgrade's sprite, hidden, and still gives cover.
+- Men do not come back by a hotel, only by the fort.
+- The middle claim cannot be upgraded.

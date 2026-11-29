@@ -146,6 +146,9 @@ pub struct Claim {
     /// The side taking it, and the steps it has held it alone toward taking it.
     pub taker: Option<Team>,
     pub progress: u32,
+    /// Steps its holder has held it since it took it.
+    #[serde(default)]
+    pub held: u32,
 }
 
 /// The side of a fort, in pixels: its 6×6 cells.
@@ -222,13 +225,16 @@ pub struct Terrain {
 }
 
 impl Terrain {
-    /// The map's spawns made into cover, claims, forts and the forts' lots, ids
-    /// from `ids`. A lot is its side's by the half of the map it is on.
+    /// The map's spawns made into cover, claims, forts and the forts' lots, then
+    /// the claims' lots, ids from `ids`. A fort's lot is its side's by the half
+    /// of the map it is on; a claim's lot is the one nearest it, but the middle
+    /// claim has none.
     pub fn new(map: Map, ids: &mut Ids, tuning: &CoverTuning, fort_hp: f32) -> Terrain {
         let mut cover = Vec::new();
         let mut claims = Vec::new();
         let mut forts = Vec::new();
         let mut buildings = Vec::new();
+        let mut upgrades = Vec::new();
         for spawn in map.spawns() {
             let rect = map.cell_rect(spawn.cell);
             let middle = rect.center();
@@ -247,7 +253,7 @@ impl Terrain {
                         _ => ClaimKind::Depot,
                     };
                     let pos = corner + vec2(CELL, CELL);
-                    claims.push(Claim { id: ids.next_id(), kind, pos, owner: None, taker: None, progress: 0 });
+                    claims.push(Claim { id: ids.next_id(), kind, pos, owner: None, taker: None, progress: 0, held: 0 });
                 }
                 "fort_blue" | "fort_red" => {
                     let team = if spawn.name == "fort_blue" { Team::Blue } else { Team::Red };
@@ -257,10 +263,18 @@ impl Terrain {
                     let kind = buildings::Kind::from_spawn(name).unwrap_or(buildings::Kind::Saloon);
                     let pos = corner + vec2(LOT / 2.0, LOT / 2.0);
                     let team = if pos.x < WORLD_W / 2.0 { Team::Blue } else { Team::Red };
-                    buildings.push(Building { id: ids.next_id(), team, kind, pos, hp: 0.0, stage: Stage::Lot });
+                    buildings.push(Building { id: ids.next_id(), team, kind, pos, hp: 0.0, stage: Stage::Lot, claim: None });
                 }
+                "upgrade" => upgrades.push(corner + vec2(LOT / 2.0, LOT / 2.0)),
                 other => panic!("world.map: spawn `{other}` at {} is no kind the game knows", spawn.cell),
             }
+        }
+        // Each claim's lot is the one nearest it, if one is by it.
+        for claim in &claims {
+            let nearest = upgrades.iter().copied().min_by(|a, b| a.distance(claim.pos).total_cmp(&b.distance(claim.pos)));
+            let Some(pos) = nearest.filter(|pos| pos.distance(claim.pos) < 2.0 * LOT) else { continue };
+            let (team, kind) = (Team::Blue, buildings::Kind::Mill);
+            buildings.push(Building { id: ids.next_id(), team, kind, pos, hp: 0.0, stage: Stage::Lot, claim: Some(claim.id) });
         }
         Terrain { map, cover, claims, forts, buildings }
     }

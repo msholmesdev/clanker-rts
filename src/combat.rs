@@ -8,6 +8,7 @@ use std::f32::consts::PI;
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::buildings;
 use crate::squads::{Kind, Order, Squad, Target, Team};
 use crate::terrain::Terrain;
 use crate::tnt::{self, Tnt};
@@ -271,7 +272,9 @@ pub fn step(
                     let Some(ti) = squads.iter().position(|squad| squad.id == id) else { break };
                     let j = rng.index(squads[ti].men.len());
                     let to = squads[ti].men[j].pos;
-                    let cut = terrain.cover(to, from, &tuning.cover);
+                    let (team, radius) = (squads[ti].team, tuning.economy.claim_radius);
+                    let stockade = buildings::stockade_cut(terrain, team, to, from, radius, &tuning.buildings);
+                    let cut = terrain.cover(to, from, &tuning.cover).max(stockade);
                     let share = tuning.squads.of(squads[ti].kind).small_arms;
                     (to, Shot::Man { squad: id, man: j, damage: kt.damage * (1.0 - cut) * share })
                 }

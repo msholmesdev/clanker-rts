@@ -149,13 +149,14 @@ struct Outcome {
     winner: Option<Team>,
     frames: u32,
     /// By team: squads raised, squads lost, claims taken, buildings begun
-    /// and burnt, and the money spent on buildings.
+    /// and burnt, the money spent on buildings, and claims' upgrades begun.
     raised: [usize; 2],
     lost: [usize; 2],
     taken: [usize; 2],
     built: [usize; 2],
     burnt: [usize; 2],
     spent: [u32; 2],
+    upgrades: [usize; 2],
 }
 
 fn self_play(seed: u64, tuning: &Tuning, limit: u32) -> Outcome {
@@ -171,6 +172,7 @@ fn self_play(seed: u64, tuning: &Tuning, limit: u32) -> Outcome {
         built: [0; 2],
         burnt: [0; 2],
         spent: [0; 2],
+        upgrades: [0; 2],
     };
     while world.screen == Screen::Play && out.frames < limit {
         for event in common::step(&mut world, Input::NONE) {
@@ -180,6 +182,7 @@ fn self_play(seed: u64, tuning: &Tuning, limit: u32) -> Outcome {
                 Event::ClaimTaken { team, .. } => out.taken[team.index()] += 1,
                 Event::BuildStarted { team, kind, .. } => {
                     out.built[team.index()] += 1;
+                    out.upgrades[team.index()] += usize::from(kind.on_claim());
                     out.spent[team.index()] += world.tuning.buildings.cost(kind);
                 }
                 Event::BuildingLost { team, .. } => out.burnt[team.index()] += 1,
@@ -202,14 +205,17 @@ fn self_play_table() {
     let tuning = trial_tuning();
     let mut wins = [0; 2];
     let mut frames = Vec::new();
-    for seed in 1..=20 {
+    // `BALANCE_SEEDS=N` plays seeds 1 to N; 20 by default.
+    #[allow(clippy::disallowed_methods)]
+    let seeds: u64 = std::env::var("BALANCE_SEEDS").ok().and_then(|n| n.parse().ok()).unwrap_or(20);
+    for seed in 1..=seeds {
         let o = self_play(seed, &tuning, 40_000);
         if let Some(team) = o.winner {
             wins[team.index()] += 1;
             frames.push(o.frames);
         }
         println!(
-            "seed {seed:>2}: {:>5} frames, winner {:<4}  raised {:>2}/{:<2} lost {:>2}/{:<2} claims {:>2}/{:<2} built {}/{} burnt {}/{} on buildings ${}/${}",
+            "seed {seed:>2}: {:>5} frames, winner {:<4}  raised {:>2}/{:<2} lost {:>2}/{:<2} claims {:>2}/{:<2} built {}/{} burnt {}/{} on buildings ${}/${} upgrades {}/{}",
             o.frames,
             o.winner.map_or("none", |t| if t == Team::Blue { "blue" } else { "red" }),
             o.raised[0],
@@ -224,6 +230,8 @@ fn self_play_table() {
             o.burnt[1],
             o.spent[0],
             o.spent[1],
+            o.upgrades[0],
+            o.upgrades[1],
         );
     }
     frames.sort_unstable();

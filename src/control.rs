@@ -8,7 +8,10 @@
 //! the view with the left button and orders a move with the right.
 //!
 //! A click on blue's fort or one of its lots selects the fort, and the panel
-//! shows what can be built there.
+//! shows what can be built there; a click on a claim blue holds, in its ring,
+//! on its building or its lot, selects the claim, and the panel shows its
+//! upgrades. With a claim selected whose hotel stands, recruits come out of
+//! the hotel.
 //!
 //! The panel's Throw button aims a throw: the next left click in the view sends
 //! the selected dynamiters to throw at that spot, Shift to queue, and a right
@@ -20,7 +23,8 @@ use serde::{Deserialize, Serialize};
 use crate::hud::{Action, Button};
 use crate::squads::{Order, Squad, Team};
 use crate::stances::Stance;
-use crate::terrain::Terrain;
+use crate::economy;
+use crate::terrain::{Claim, Terrain};
 use crate::tnt;
 use crate::view::{self, ViewTuning};
 use crate::Event;
@@ -59,6 +63,9 @@ pub struct Control {
     /// Whether blue's fort is selected, and no squad.
     #[serde(default)]
     pub fort: bool,
+    /// The claim of blue's selected, and no squad, by id.
+    #[serde(default)]
+    pub claim: Option<u32>,
 }
 
 impl Control {
@@ -73,6 +80,7 @@ impl Control {
             marker: None,
             aiming: false,
             fort: false,
+            claim: None,
         }
     }
 
@@ -96,7 +104,20 @@ pub fn fort_at(terrain: &Terrain, p: Vec2, team: Team) -> Option<Team> {
 /// Whether `p` is on `team`'s standing fort or one of its lots.
 pub fn base_at(terrain: &Terrain, p: Vec2, team: Team) -> bool {
     fort_at(terrain, p, team).is_some()
-        || terrain.buildings.iter().any(|building| building.team == team && building.rect().contains(p))
+        || terrain.buildings.iter().any(|b| b.claim.is_none() && b.team == team && b.rect().contains(p))
+}
+
+/// The claim `team` holds under `p`: in its ring, on its building or on its
+/// lot.
+pub fn claim_at(terrain: &Terrain, p: Vec2, team: Team, radius: f32) -> Option<u32> {
+    let on = |claim: &&Claim| {
+        // Its building stands at the back of its ring, up to 40 over it.
+        let building = Rect::new(claim.pos.x - 16.0, claim.pos.y - 40.0, 32.0, 32.0);
+        economy::inside(claim, p, radius)
+            || building.contains(p)
+            || terrain.buildings.iter().any(|b| b.claim == Some(claim.id) && b.rect().contains(p))
+    };
+    terrain.claims.iter().filter(|claim| claim.owner == Some(team)).find(on).map(|claim| claim.id)
 }
 
 /// The building of `team` up under `p`, standing or going up.
@@ -119,7 +140,8 @@ pub fn spread(p: Vec2, n: usize, terrain: &Terrain) -> Vec<Vec2> {
 }
 
 /// The input of a step made into selection, orders and the camera. A panel
-/// button pressed is returned, for the world to do: `buttons` are the panel's.
+/// button pressed is returned, for the world to do: `buttons` are the panel's,
+/// `radius` a claim's ring's.
 #[allow(clippy::too_many_arguments)]
 pub fn step(
     control: &mut Control,
@@ -130,6 +152,7 @@ pub fn step(
     prev: &Input,
     tick: u32,
     tuning: &ViewTuning,
+    radius: f32,
     events: &mut Vec<Event>,
 ) -> Option<Action> {
     let mut action = None;
@@ -173,7 +196,7 @@ pub fn step(
                 Some(p) => view::to_world(control.camera, (p.0, p.1.min(view::VIEW_H as i32 - 1))),
                 None => start,
             };
-            select(control, squads, terrain, start, end, input.shift);
+            select(control, squads, terrain, start, end, input.shift, radius);
         }
     }
 
@@ -206,22 +229,34 @@ pub fn step(
         }
         if !input.ctrl {
             control.fort = false;
+            control.claim = None;
         }
     }
     prune(control, squads);
+    prune_claim(control, terrain);
     action
 }
 
 /// The squads selected by a click at `start` or a box from `start` to `end`;
-/// a click on no squad but blue's fort or a lot of its selects the fort.
-fn select(control: &mut Control, squads: &[Squad], terrain: &Terrain, start: Vec2, end: Vec2, add: bool) {
+/// a click on no squad but blue's fort or a lot of its selects the fort, and
+/// on a claim of blue's, the claim.
+fn select(control: &mut Control, squads: &[Squad], terrain: &Terrain, start: Vec2, end: Vec2, add: bool, radius: f32) {
     let click = (end.x - start.x).abs() < CLICK && (end.y - start.y).abs() < CLICK;
-    if click && squad_at(squads, end, Team::Blue).is_none() && base_at(terrain, end, Team::Blue) {
+    let nobody = squad_at(squads, end, Team::Blue).is_none();
+    if click && nobody && base_at(terrain, end, Team::Blue) {
         control.selected.clear();
         control.fort = true;
+        control.claim = None;
+        return;
+    }
+    if click && nobody && let Some(claim) = claim_at(terrain, end, Team::Blue, radius) {
+        control.selected.clear();
+        control.fort = false;
+        control.claim = Some(claim);
         return;
     }
     control.fort = false;
+    control.claim = None;
     let picked: Vec<u32> = if click {
         squad_at(squads, end, Team::Blue).into_iter().collect()
     } else {
@@ -340,6 +375,15 @@ pub fn turn_stance(control: &Control, squads: &mut [Squad]) {
     }
 }
 
+/// Drops the claim selected when blue no longer holds it.
+pub fn prune_claim(control: &mut Control, terrain: &Terrain) {
+    if let Some(id) = control.claim
+        && !terrain.claims.iter().any(|claim| claim.id == id && claim.owner == Some(Team::Blue))
+    {
+        control.claim = None;
+    }
+}
+
 /// Drops squads that are gone from the selection and the groups.
 pub fn prune(control: &mut Control, squads: &[Squad]) {
     let alive = |id: &u32| squads.iter().any(|squad| squad.id == *id && squad.team == Team::Blue);
@@ -361,10 +405,26 @@ pub fn draw_fort_mark(d: &mut DrawList, control: &Control, terrain: &Terrain) {
     let fort = terrain.fort(Team::Blue);
     let r = fort.rect();
     d.rect_outline(Rect::new(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0), mark).tag("fort_mark", 0);
-    for building in terrain.buildings.iter().filter(|building| building.team == Team::Blue) {
+    for building in terrain.buildings.iter().filter(|b| b.claim.is_none() && b.team == Team::Blue) {
         let r = building.rect();
         d.rect_outline(Rect::new(r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 2.0), Color::rgba(232, 240, 112, 120))
             .tag("fort_mark", building.id);
+    }
+}
+
+/// The mark round the claim selected: its ring drawn whole and its lot outlined.
+pub fn draw_claim_mark(d: &mut DrawList, control: &Control, terrain: &Terrain, radius: f32) {
+    let Some(claim) = control.claim.and_then(|id| terrain.claims.iter().find(|claim| claim.id == id)) else { return };
+    let mark = Color::hex(0xe8f070);
+    for k in 0..32 {
+        let a = k as f32 * std::f32::consts::TAU / 32.0;
+        let p = claim.pos + vec2(a.cos() * (radius + 2.0), a.sin() * (radius + 2.0) * 0.75);
+        d.rect(Rect::new(p.x.floor(), p.y.floor(), 1.0, 1.0), mark).tag("claim_mark", claim.id);
+    }
+    if let Some(lot) = terrain.buildings.iter().find(|b| b.claim == Some(claim.id)) {
+        let r = lot.rect();
+        d.rect_outline(Rect::new(r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 2.0), Color::rgba(232, 240, 112, 120))
+            .tag("claim_mark", lot.id);
     }
 }
 

@@ -80,7 +80,10 @@ fn red_recruits_and_builds_by_its_plan_and_saves_for_the_next() {
             break;
         }
     }
-    assert_eq!(done, plan[..6], "red's steps");
+    // An upgrade with no claim held long enough is skipped, as it is this early.
+    let early: Vec<Step> =
+        plan.iter().copied().filter(|step| !matches!(step, Step::Build(kind) if kind.on_claim())).take(6).collect();
+    assert_eq!(done, early, "red's steps");
 
     // Short of the next step's cost, it waits for it rather than take another.
     let mut world = a_match(1, false);

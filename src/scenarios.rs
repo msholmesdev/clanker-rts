@@ -12,8 +12,23 @@ use crate::view::{self, mirror};
 use crate::World;
 
 /// Every start `build` knows.
-pub const NAMES: [&str; 10] =
-    ["match", "skirmish", "cover", "path", "crowd", "claim", "siege", "dynamite", "wagons", "base"];
+pub const NAMES: [&str; 11] =
+    ["match", "skirmish", "cover", "path", "crowd", "claim", "siege", "dynamite", "wagons", "base", "upgrades"];
+
+/// The id of the claim nearest `p`.
+pub fn claim_near(world: &World, p: Vec2) -> u32 {
+    let nearest = world.terrain.claims.iter().min_by(|a, b| a.pos.distance(p).total_cmp(&b.pos.distance(p)));
+    match nearest {
+        Some(claim) => claim.id,
+        None => panic!("the map has no claims"),
+    }
+}
+
+/// The middles of blue's near gold claim, its water tower and its depot, by
+/// the cells of their 2x2 in `scripts/make_map.py`.
+pub const NEAR_GOLD: Vec2 = vec2(29.0 * 8.0, 59.0 * 8.0);
+pub const WATER: Vec2 = vec2(59.0 * 8.0, 29.0 * 8.0);
+pub const DEPOT: Vec2 = vec2(81.0 * 8.0, 103.0 * 8.0);
 
 /// Sets up the start `name` on a world that has its terrain and nothing else.
 pub fn build(world: &mut World, name: &str) {
@@ -70,10 +85,10 @@ pub fn build(world: &mut World, name: &str) {
             world.control.camera = view::centered_on(at);
         }
         "claim" => {
-            // Blue pistoleros 50 west of blue's water tower, cells 58-59 of rows
-            // 28-29, which no one holds.
+            // Blue pistoleros south-west of blue's water tower, cells 58-59 of
+            // rows 28-29, which no one holds, clear of its lot to the west.
             let tower = vec2(59.0 * 8.0, 29.0 * 8.0);
-            world.spawn(Team::Blue, Kind::Pistolero, tower + vec2(-50.0, 0.0));
+            world.spawn(Team::Blue, Kind::Pistolero, tower + vec2(-50.0, 30.0));
             world.control.camera = view::centered_on(tower);
         }
         "siege" => {
@@ -119,7 +134,7 @@ pub fn build(world: &mut World, name: &str) {
             // of them, out of range. Red's buildings all stand.
             let bt = world.tuning.buildings.clone();
             buildings::raise(&mut world.terrain, Team::Blue, buildings::Kind::Gunsmith, &bt);
-            for building in world.terrain.buildings.iter_mut().filter(|b| b.team == Team::Blue) {
+            for building in world.terrain.buildings.iter_mut().filter(|b| b.claim.is_none() && b.team == Team::Blue) {
                 match building.kind {
                     buildings::Kind::PowderHouse => {
                         building.stage = Stage::Rising { left: bt.build_steps / 2 };
@@ -129,13 +144,47 @@ pub fn build(world: &mut World, name: &str) {
                     _ => {}
                 }
             }
-            for kind in buildings::Kind::ALL {
+            for kind in buildings::Kind::FORT {
                 buildings::raise(&mut world.terrain, Team::Red, kind, &bt);
             }
             let gate = world.terrain.fort(Team::Blue).gate();
             world.spawn(Team::Blue, Kind::Pistolero, gate + vec2(30.0, 0.0));
             world.spawn(Team::Red, Kind::Rifleman, gate + vec2(180.0, 0.0));
             world.control.camera = view::centered_on(world.terrain.fort(Team::Blue).pos + vec2(60.0, 0.0));
+        }
+        "upgrades" => {
+            // Blue has held its near gold claim, water tower and depot long
+            // enough to upgrade them, and has: a stamp mill on the gold, a
+            // stockade on the water and a hotel on the depot; blue pistoleros
+            // on the gold claim. Red holds its own near gold, its hotel half
+            // up. Red's riflemen stand by its fort.
+            let bt = world.tuning.buildings.clone();
+            let held = bt.hold_steps;
+            for (at, kind) in [
+                (NEAR_GOLD, buildings::Kind::Mill),
+                (WATER, buildings::Kind::Stockade),
+                (DEPOT, buildings::Kind::Hotel),
+            ] {
+                let id = claim_near(world, at);
+                if let Some(claim) = world.terrain.claims.iter_mut().find(|c| c.id == id) {
+                    claim.owner = Some(Team::Blue);
+                    claim.held = held;
+                }
+                buildings::raise_upgrade(&mut world.terrain, id, Team::Blue, kind, &bt);
+            }
+            let red = claim_near(world, mirror(NEAR_GOLD));
+            if let Some(claim) = world.terrain.claims.iter_mut().find(|c| c.id == red) {
+                claim.owner = Some(Team::Red);
+                claim.held = held;
+            }
+            buildings::raise_upgrade(&mut world.terrain, red, Team::Red, buildings::Kind::Hotel, &bt);
+            if let Some(lot) = world.terrain.buildings.iter_mut().find(|b| b.claim == Some(red)) {
+                lot.stage = Stage::Rising { left: bt.build_steps / 2 };
+                lot.hp = bt.hp / 2.0;
+            }
+            world.spawn(Team::Blue, Kind::Pistolero, NEAR_GOLD + vec2(0.0, 6.0));
+            world.spawn(Team::Red, Kind::Rifleman, world.terrain.fort(Team::Red).gate() + vec2(-30.0, 0.0));
+            world.control.camera = view::centered_on(NEAR_GOLD + vec2(-10.0, -20.0));
         }
         other => panic!("no start `{other}`: the starts are title, {}", NAMES.join(", ")),
     }

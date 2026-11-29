@@ -30,7 +30,7 @@ fn every_fort_has_a_lot_of_each_kind_on_solid_ground_by_it() {
     let world = common::world("match");
     for team in [Team::Blue, Team::Red] {
         let fort = world.terrain.fort(team);
-        for kind in Kind::ALL {
+        for kind in Kind::FORT {
             let lot = building(&world, team, kind);
             assert_eq!(lot.stage, Stage::Lot);
             assert!(fort.distance_to(lot.pos) < 80.0, "{team:?}'s {} is {} off", kind.name(), fort.distance_to(lot.pos));
