@@ -18,7 +18,8 @@ use crate::view::{self, MINIMAP, MINIMAP_SCALE, SCREEN_H, SCREEN_W, VIEW_H};
 use crate::{Screen, World};
 
 const INK: Color = Color::hex(0x1a1c2c);
-const PANEL: Color = Color::hex(0x2e1c14);
+/// The panel: the palette's `H`, leather_dark.
+const PANEL: Color = Color::hex(0x3a2218);
 const PANEL_EDGE: Color = Color::hex(0x7a4c2c);
 const TEXT: Color = Color::hex(0xf4f0e4);
 const DIM: Color = Color::hex(0xb07a48);
@@ -209,7 +210,7 @@ fn draw_end(d: &mut DrawList, won: bool) {
     let band = if won {
         [Color::hex(0x4a2c1c), Color::hex(0xa26a16), Color::hex(0x4a2c1c)]
     } else {
-        [Color::hex(0x2e1c14), Color::hex(0x5c1822), Color::hex(0x2e1c14)]
+        [PANEL, Color::hex(0x5c1822), PANEL]
     };
     d.gradient(Rect::new(0.0, 70.0, SCREEN_W, 56.0), &band).tag("hud", 0);
     let (title, line) = if won {
@@ -254,7 +255,7 @@ fn draw_title(d: &mut DrawList, tick: u32) {
     d.rect(Rect::new(0.0, VIEW_H, SCREEN_W, 1.0), PANEL_EDGE).tag("hud", 0);
     d.gradient(
         Rect::new(0.0, 12.0, SCREEN_W, 46.0),
-        &[Color::hex(0x2e1c14), Color::hex(0x4a2c1c), Color::hex(0x2e1c14)],
+        &[PANEL, Color::hex(0x4a2c1c), PANEL],
     )
     .tag("hud", 0);
     centered(d, 22.0, "C L A I M   J U M P E R S", GOLD);

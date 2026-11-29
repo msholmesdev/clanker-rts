@@ -351,7 +351,7 @@ impl Game for World {
     fn draw(&self, d: &mut DrawList) {
         d.clear(Color::hex(0x1a1c2c));
         d.camera(self.control.camera);
-        self.terrain.draw(d, self.control.camera, self.tick, self.tuning.forts.hp, &self.tuning.buildings);
+        self.terrain.draw(d, self.tick, self.tuning.forts.hp, &self.tuning.buildings);
         economy::draw_claims(d, &self.terrain, &self.tuning, self.tick);
         tnt::draw_craters(d, &self.combat.tnt, self.clock);
         combat::draw_fallen(d, &self.combat);

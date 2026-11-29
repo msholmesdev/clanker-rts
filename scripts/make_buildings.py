@@ -1117,22 +1117,39 @@ def sprite(name, origin, frames, extra=""):
     return out
 
 
+# Shadows: a building's silhouette in SHADOW_KEY, the ground's own shadow on sand
+# (the mesas' `shadow` darkens sand `O` to `o`), with the building's origin. The
+# game draws it under the building moved to the bottom right, the light from the
+# top left (`terrain::SHADOW_AT`), so it falls the same way when red's is flipped.
+SHADOW_KEY = "o"
+
+
+def shadow(frames):
+    return [["".join(SHADOW_KEY if c != "." else "." for c in r) for r in rows] for rows in frames]
+
+
 fort_file = [
     "# The forts, blue. Written by scripts/make_buildings.py: edit that, not this,\n",
     "# then run scripts/team_colors.py for forts_red.sprites. 72x82, the origin on the\n",
     "# middle of the map's 6x6 fort cells, the gate on the right. Frame 0 whole, 1 and 2\n",
-    "# broken, 3 fallen: `terrain::fort_frame`.\n",
+    "# broken, 3 fallen: `terrain::fort_frame`. Its shadow, a frame each, under it.\n",
 ]
-fort_file += sprite("fort_blue", (36, 48), [fort(d) for d in range(4)])
+forts = [fort(d) for d in range(4)]
+fort_file += sprite("fort_blue", (36, 48), forts)
+fort_file += sprite("fort_shadow_blue", (36, 48), shadow(forts))
 fort_file.append("\n# The fort's buildings, 40x48, the origin on the middle of their 3x3 lot: frame 0\n")
-fort_file.append("# standing, 1 going up, 2 the ruin, 3 the empty lot: `buildings::frame`.\n")
+fort_file.append("# standing, 1 going up, 2 the ruin, 3 the empty lot: `buildings::frame`; each\n")
+fort_file.append("# over its shadow.\n")
 for i, (name, draw, kind) in enumerate(BUILDINGS):
     frames = [draw(), rising(50 + i), ruin(60 + i, kind), lot()]
     fort_file += sprite(f"{name}_blue", (20, 34), frames)
-fort_file.append("\n# The claims' upgrades, on the claims' lots, the same.\n")
+    # Its shadow standing, going up and in ruins; an empty lot casts none.
+    fort_file += sprite(f"{name}_shadow_blue", (20, 34), shadow(frames[:3]))
+fort_file.append("\n# The claims' upgrades, on the claims' lots, the same, each over its shadow.\n")
 for i, (name, draw, kind) in enumerate(UPGRADES):
     frames = [draw(), rising(70 + i), ruin(80 + i, kind), lot()]
     fort_file += sprite(f"{name}_blue", (20, 34), frames)
+    fort_file += sprite(f"{name}_shadow_blue", (20, 34), shadow(frames[:3]))
 with open("assets/forts.sprites", "w", newline="\n") as f:
     f.writelines(fort_file)
 
@@ -1141,12 +1158,16 @@ BACK = 7
 claims = [
     "# The claims: a gold mine, a water tower and a rail depot. Written by\n",
     "# scripts/make_buildings.py: edit that, not this. Each stands at the back of\n",
-    "# its claim's ring, its origin on the claim's middle. The flag shows the\n",
-    "# holder: frame 0 nobody, 1 blue, 2 red.\n",
+    "# its claim's ring, its origin on the claim's middle, over its shadow. The\n",
+    "# flag shows the holder: frame 0 nobody, 1 blue, 2 red.\n",
 ]
-claims += sprite("gold_claim", (20, 29 + BACK), [gold_claim()])
-claims += sprite("water_tower", (15, 43 + BACK), [water_tower()])
-claims += sprite("depot", (24, 27 + BACK), [depot()])
+for name, origin, frame in (
+    ("gold_claim", (20, 29 + BACK), gold_claim()),
+    ("water_tower", (15, 43 + BACK), water_tower()),
+    ("depot", (24, 27 + BACK), depot()),
+):
+    claims += sprite(name, origin, [frame])
+    claims += sprite(name + "_shadow", origin, shadow([frame]))
 claims.append("""
 sprite flag
 origin 0 8

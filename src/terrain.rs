@@ -9,28 +9,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::buildings::{self, Building, BuildingsTuning, LOT, Stage};
 use crate::squads::Team;
-use crate::view::{SCREEN_W, VIEW_H, WORLD_W};
+use crate::view::WORLD_W;
 
 pub const CELL: f32 = 8.0;
-/// The ground's sand, dark to light, under the map's tiles.
-const SAND: [Color; 6] = [
-    Color::hex(0x9e7046),
-    Color::hex(0xa77a4c),
-    Color::hex(0xb08352),
-    Color::hex(0xb98b58),
-    Color::hex(0xc2945f),
-    Color::hex(0xca9d66),
-];
-/// Wide patches over the sand, multiplied: redder hardpan and paler drifts.
-const PATCHES: [Color; 5] = [
-    Color::rgb(222, 196, 184),
-    Color::rgb(238, 222, 212),
-    Color::WHITE,
-    Color::WHITE,
-    Color::rgb(255, 250, 236),
-];
-/// What a shadow multiplies the ground by: darker, toward purple.
-pub const SHADOW: Color = Color::rgb(168, 140, 156);
+/// Where a building's shadow, its silhouette, is drawn from the building: to the
+/// bottom right, the light from the top left, the way the mesas' shadows fall.
+/// Added after any flip, so red's flipped buildings cast theirs the same way.
+pub const SHADOW_AT: Vec2 = vec2(6.0, 5.0);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -114,6 +99,15 @@ impl ClaimKind {
             ClaimKind::Gold => "gold_claim",
             ClaimKind::Water => "water_tower",
             ClaimKind::Depot => "depot",
+        }
+    }
+
+    /// Its building's shadow, drawn under it.
+    pub fn shadow(self) -> &'static str {
+        match self {
+            ClaimKind::Gold => "gold_claim_shadow",
+            ClaimKind::Water => "water_tower_shadow",
+            ClaimKind::Depot => "depot_shadow",
         }
     }
 
@@ -420,15 +414,12 @@ impl Terrain {
         best
     }
 
-    /// The ground, the rocks and rails, then the cover, and the forts and their
-    /// buildings from the back, each fort drawn by what is left of its
+    /// The ground of the map's `ground` lines, with the mesas' faces and
+    /// shadows, its rails, trees and scatter, then the cover, and the forts and
+    /// their buildings from the back, each fort drawn by what is left of its
     /// `fort_hp`. The claims are `economy`'s.
-    pub fn draw(&self, d: &mut DrawList, camera: Vec2, tick: u32, fort_hp: f32, tuning: &BuildingsTuning) {
-        let view = Rect::new(camera.x.floor(), camera.y.floor(), SCREEN_W + 1.0, VIEW_H + 1.0);
-        d.noise(view, &SAND, 24, 11).octaves(3);
-        d.noise(view, &PATCHES, 96, 12).octaves(2).blend(Blend::Multiply);
+    pub fn draw(&self, d: &mut DrawList, tick: u32, fort_hp: f32, tuning: &BuildingsTuning) {
         d.tiles(&self.map);
-        self.draw_shadows(d, view);
         for cover in &self.cover {
             d.sprite(cover.kind.sprite(), cover.pos).frame(u32::from(cover.broken())).tag("cover", cover.id);
         }
@@ -443,41 +434,6 @@ impl Terrain {
             }
             if let Some(building) = building {
                 buildings::draw(d, building, tick, tuning);
-            }
-        }
-    }
-}
-
-impl Terrain {
-    /// The shadows the mesas cast, the light from the top left: on a grid of
-    /// half cells, each half cell of open ground below or to the right of rock
-    /// or a cliff face's foot is darkened, a run of them at a time.
-    fn draw_shadows(&self, d: &mut DrawList, view: Rect) {
-        const HALF: f32 = CELL / 2.0;
-        let rock = |c: i64, r: i64| {
-            c >= 0 && r >= 0 && self.map.kind(Cell { col: c as u32, row: r as u32 }) == Some("rock")
-        };
-        // Rock, or the foot of a cliff face hanging into the cell below.
-        let high = |x: i64, y: i64| {
-            let (c, r) = (x.div_euclid(2), y.div_euclid(2));
-            rock(c, r) || (y.rem_euclid(2) == 0 && rock(c, r - 1))
-        };
-        let x0 = (view.x / HALF).floor() as i64;
-        let y0 = (view.y / HALF).floor() as i64;
-        let (nx, ny) = ((view.w / HALF).ceil() as i64 + 1, (view.h / HALF).ceil() as i64 + 1);
-        for y in y0..y0 + ny {
-            let mut run: Option<i64> = None;
-            for x in x0..=x0 + nx {
-                let dark = x < x0 + nx && !high(x, y) && (high(x - 1, y - 1) || high(x, y - 1) || high(x - 1, y));
-                match (dark, run) {
-                    (true, None) => run = Some(x),
-                    (false, Some(start)) => {
-                        let rect = Rect::new(start as f32 * HALF, y as f32 * HALF, (x - start) as f32 * HALF, HALF);
-                        d.rect(rect, SHADOW).blend(Blend::Multiply).tag("shadow", 0);
-                        run = None;
-                    }
-                    _ => {}
-                }
             }
         }
     }
@@ -533,11 +489,12 @@ fn draw_fort(d: &mut DrawList, fort: &Fort, tick: u32, full: f32) {
     };
     let frame = fort_frame(fort.hp, full);
     let id = fort.team.index() as u32;
-    // Its shadow, to the right and below, the light from the top left.
-    let side = if flip { -1.0 } else { 1.0 };
-    d.rect(Rect::centered(fort.pos + vec2(5.0 * side, 6.0), FORT_SIZE + 12.0, FORT_SIZE + 12.0), SHADOW)
-        .blend(Blend::Multiply)
-        .tag("shadow", id);
+    // Its shadow, its silhouette to the bottom right, in a color of the palette.
+    let shadow = match fort.team {
+        Team::Blue => "fort_shadow_blue",
+        Team::Red => "fort_shadow_red",
+    };
+    d.sprite(shadow, fort.pos + SHADOW_AT).frame(frame).flip_x(flip).tag("shadow", id);
     d.sprite(sprite, fort.pos).frame(frame).flip_x(flip).tag("fort", id);
     // Fires, more as it breaks, flickering, and their smoke rising; the ruin
     // smoulders, a few embers under smoke from every spot, higher and slower.

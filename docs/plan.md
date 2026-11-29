@@ -8,6 +8,7 @@ Written by session 10, 2026-11-29. Read this first, then the milestone in hand.
 - M6 to M8 are done (see their "as built"). The owner has not played or listened to M6, M7, M8 or M9 yet.
 - M1 to M5 are done: see "M1 as built" to "M5 as built" below for what each left and how it is checked.
 - Known wrong or thin: see "Open" at the end of each "as built".
+- The art rework of 2026-11-29 (branch `art-ground`, made after M8 and merged into `main` after M9, the upgrades given shadows as the fort's buildings have) moved the ground to the engine's A98 `ground` lines and gave the fort, the claims and M8's buildings palette shadows: see "Decided in the art rework" below.
 
 ## The game
 
@@ -84,6 +85,13 @@ Decided in session 9, the owner saying "start m8":
 - A left click on blue's fort or one of its lots, on no squad, selects the fort: the panel shows the four build buttons where the selection goes, each with its cost, how far up it is, or OK. Any other selection puts the fort away. A right click on an enemy building up orders `Order::Raze`.
 - An idle squad fires at an enemy squad in range, else the enemy fort, else the nearest enemy building up. The computer's plan (`ai.plan`) holds buildings as well as kinds; a kind it lacks a building for has it build that first and wait. Its attackers burn the enemy buildings within `ai.engage` that no enemy squad stands by, then go on to the fort.
 - The sound `hammer` is a building begun or up, for blue.
+
+Decided in the art rework, 2026-11-29, after the owner judged the tiles poor (the grid on every edge, grit, too many colors off the palette), with the engine's A98 ground:
+
+- Sand, trails, grass and the mesas are `ground` lines of `world.map` (`make_map.py`'s `SAND`, `TRAIL`, `GRASS`, `ROCK`), drawn pixel by pixel with edges that wander off the grid; no autotiles. Sand is `J O` in long streaks, trails darker `h J` ruts, grass `J O a` in short streaks, the mesas' top `R r Q` in noise with a rim, the `cliff` face of `ground.sprites` along their southern edge and a shadow of 5 to the bottom right. Rock's edge is `edge 3 12`, so a drawn mesa is never more than 3 pixels (4 at a corner) off its solid cells: `tests/art.rs`.
+- Trees stand on a patch of grass of their own (`ground tree`, the grass's look); saguaros only on bare sand, so neither makes a hole in the grass.
+- Scatter is placed at points (`spacing`, `clump`, `near rock`), not by cell, each sprite's `origin` at its foot; the flowers are on the grass only.
+- Nothing is multiplied: the code's noise layers and half-cell rock shadows are gone, and the buildings' and men's shadows, the panel and the neutral claim ring are palette keys (`o`, `H`, `T`). A building's shadow is its silhouette, drawn `terrain::SHADOW_AT` to the bottom right after any flip, so red's falls the same way as blue's; an empty lot casts none. A match's frame is all palette (`tests/art.rs`); the UI's accents (selection yellow, ping orange) and the effects of a fight are not.
 
 Decided in session 10, the owner saying "Start M9":
 

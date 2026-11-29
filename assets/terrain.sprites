@@ -1,6 +1,7 @@
 # The ground's small things: the rail, what the map scatters on the sand, the
-# grass and the trails, and the cover: fences and barrels, frame 1 broken. The
-# rock, trail and grass pieces and the cliff faces are in ground.sprites.
+# grass and the trails, each with its origin at its foot, where the map's point
+# stands, and the cover: fences and barrels, frame 1 broken. The mesas' cliff
+# face is in ground.sprites.
 
 sprite rail
 ........
@@ -13,6 +14,7 @@ GGGGGGGG
 WW..WW..
 
 sprite tuft
+origin 2 2
 .J.a.
 J.J.J
 .hJh.
@@ -26,6 +28,7 @@ a.J..
 .hh..
 
 sprite pebble
+origin 2 2
 .QR.
 QrrR
 .RR.
@@ -35,6 +38,7 @@ QrrR
 .rR.
 
 sprite cactus
+origin 3 9
 shade topleft
 ...v...
 ..vvv..
@@ -59,6 +63,7 @@ vvvvv..
 ..VVV..
 
 sprite bones
+origin 3 3
 w....w
 .wwww.
 w....w
@@ -124,6 +129,7 @@ GL.gGG
 .WW.W.
 
 sprite sagebrush
+origin 4 5
 shade topleft
 ..n.nn...
 .nnnnnn..
@@ -147,6 +153,7 @@ nnnnnnnnn
 ..VVVVV..
 
 sprite grass_tuft
+origin 3 4
 .a...a.
 .a.a.a.
 a.aa.a.
@@ -166,6 +173,7 @@ a.aaJa.
 ..JJJ..
 
 sprite flowers
+origin 2 3
 .y...
 yUy.w
 .y.ww
@@ -177,6 +185,7 @@ w.n..
 ...y.
 
 sprite tumbleweed
+origin 3 5
 shade topleft
 .JaJ..
 JaJaJ.
@@ -250,6 +259,7 @@ vVvvVvv.vvv
 ..hVVVVh...
 
 sprite stones
+origin 4 4
 ........
 .rr.....
 rrrR.rr.
@@ -263,6 +273,7 @@ rrrR..r.
 ......R.
 
 sprite boulder
+origin 4 4
 shade topleft
 ...QQr..
 .QQrrrR.
@@ -277,6 +288,7 @@ rrRR.rR.
 ........
 
 sprite crack
+origin 4 2
 h.......
 .h...h..
 ..hhh.h.
@@ -284,6 +296,7 @@ h.......
 ......h.
 
 sprite hoofprints
+origin 3 2
 .h....
 hh..h.
 ...hh.

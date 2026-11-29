@@ -164,6 +164,26 @@ impl Kind {
         }
     }
 
+    /// Its shadow, under it, standing, going up or in ruins.
+    pub fn shadow(self, team: Team) -> &'static str {
+        match (self, team) {
+            (Kind::Gunsmith, Team::Blue) => "gunsmith_shadow_blue",
+            (Kind::Gunsmith, Team::Red) => "gunsmith_shadow_red",
+            (Kind::PowderHouse, Team::Blue) => "powder_house_shadow_blue",
+            (Kind::PowderHouse, Team::Red) => "powder_house_shadow_red",
+            (Kind::Livery, Team::Blue) => "livery_shadow_blue",
+            (Kind::Livery, Team::Red) => "livery_shadow_red",
+            (Kind::Saloon, Team::Blue) => "saloon_shadow_blue",
+            (Kind::Saloon, Team::Red) => "saloon_shadow_red",
+            (Kind::Mill, Team::Blue) => "mill_shadow_blue",
+            (Kind::Mill, Team::Red) => "mill_shadow_red",
+            (Kind::Stockade, Team::Blue) => "stockade_shadow_blue",
+            (Kind::Stockade, Team::Red) => "stockade_shadow_red",
+            (Kind::Hotel, Team::Blue) => "hotel_shadow_blue",
+            (Kind::Hotel, Team::Red) => "hotel_shadow_red",
+        }
+    }
+
     /// Its picture on the panel's build button.
     pub fn icon(self) -> &'static str {
         match self {
@@ -526,9 +546,10 @@ pub fn draw(d: &mut DrawList, building: &Building, tick: u32, tuning: &Buildings
     let id = building.id;
     let side = if flip { -1.0 } else { 1.0 };
     if building.stage != Stage::Lot {
-        // Cast to the right of its wall and below its foot, the light from the top left.
-        d.rect(Rect::centered(building.pos + vec2(4.0 * side, 3.0), LOT + 10.0, LOT - 2.0), terrain::SHADOW)
-            .blend(Blend::Multiply)
+        // Its silhouette, to the bottom right, in a color of the palette.
+        d.sprite(building.kind.shadow(building.team), building.pos + terrain::SHADOW_AT)
+            .frame(frame(building))
+            .flip_x(flip)
             .tag("shadow", id);
     }
     d.sprite(building.kind.sprite(building.team), building.pos).frame(frame(building)).flip_x(flip).tag("building", id);

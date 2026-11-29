@@ -247,7 +247,9 @@ const RING: [(f32, f32); 16] = [
     (0.924, -0.383),
 ];
 
-const NEUTRAL: Color = Color::rgba(244, 240, 228, 150);
+/// The ring of a claim nobody holds: the palette's `T`, a pale sand, opaque so the
+/// frame keeps to the palette.
+const NEUTRAL: Color = Color::hex(0xf0c094);
 
 /// The stakes of a stockade round a claim's ring, a little outside it: all
 /// of them standing, as many as are up going up, stumps for its ruin. None at
@@ -281,12 +283,13 @@ fn draw_stakes(d: &mut DrawList, claim: &Claim, lot: &Building, radius: f32, bui
 
 /// The claims: a ring in the holder's color, turning slowly so it reads as a
 /// place and not a rock; while a side takes it, the ring fills in that side's
-/// color from the top, and stands still. Then a stockade's stakes, the claim
-/// and its flag.
+/// color from the top, and stands still. Then a stockade's stakes, the claim,
+/// over its shadow, and its flag.
 pub fn draw_claims(d: &mut DrawList, terrain: &Terrain, tuning: &Tuning, tick: u32) {
     let build_steps = tuning.buildings.build_steps;
     let tuning = &tuning.economy;
     for claim in &terrain.claims {
+        d.sprite(claim.kind.shadow(), claim.pos + crate::terrain::SHADOW_AT).tag("shadow", claim.id);
         let base = claim.owner.map_or(NEUTRAL, Team::color);
         let radius = tuning.claim_radius;
         match claim.taker {

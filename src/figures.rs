@@ -7,8 +7,9 @@ use engine::prelude::*;
 use crate::squads::{Man, Squad, SquadsTuning, Team};
 use crate::wagons;
 
-/// What a figure's shadow multiplies the ground by.
-const FIGURE_SHADOW: Color = Color::rgb(150, 122, 138);
+/// A figure's shadow: the palette's `o`, what the mesas' shadows make of the
+/// sand, so the frame keeps to the palette.
+pub const FIGURE_SHADOW: Color = Color::hex(0x7a4c2c);
 
 /// A wagon's shadow, under its wheels and horses: rows of one pixel, each its
 /// left from the wagon's `pos`, its row, its width.
@@ -41,7 +42,7 @@ pub fn draw(d: &mut DrawList, squads: &[Squad], selected: &[u32], tuning: &Squad
                 if squad.kind.wagon() { &WAGON_SHADOW } else { &[(-3.0, -1.0, 8.0), (-2.0, 1.0, 6.0)] };
             for &(dx, dy, w) in rows {
                 let h = if squad.kind.wagon() { 1.0 } else { 2.0 - dy.max(0.0) };
-                d.rect(Rect::new(x + dx, y + dy, w, h), FIGURE_SHADOW).blend(Blend::Multiply).tag("shadow", squad.id);
+                d.rect(Rect::new(x + dx, y + dy, w, h), FIGURE_SHADOW).tag("shadow", squad.id);
             }
         }
     }
