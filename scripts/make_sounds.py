@@ -28,6 +28,7 @@ ENERGY = {
     "win": -16.0,
     "loss": -18.0,
     "ricochet": -30.0,
+    "hammer": -29.0,
 }
 
 
@@ -211,6 +212,16 @@ def make(name, rng):
         crack = env_exp(biquad(noise(0.03, rng), "high", 2000), 0.005)
         out = mix(mix(silence(0.7), crack, 0.0, 0.5), whine, 0.012, 0.6)
         return echo(out, [(0.21, 0.22, 1400), (0.47, 0.1, 900)])
+    if name == "hammer":
+        # A hammer on a nail in a beam, three knocks, the third heavier: a
+        # building begun, or up.
+        out = silence(0.75)
+        for at, gain, tone in [(0.0, 0.7, 1.0), (0.2, 0.75, 1.03), (0.42, 1.0, 0.95)]:
+            knock = env_exp(biquad(noise(0.12, rng), "band", 900 * tone, 2.5), 0.025)
+            wood = thump(0.15, 260 * tone, 180 * tone, 0.04)
+            ring = bell(0.25, 2400 * tone, [(1.0, 0.25, 0.05), (2.3, 0.1, 0.03)])
+            mix(out, mix(mix(knock, wood, 0, 0.8), ring, 0, 0.4), at, gain)
+        return echo(out, [(0.16, 0.15, 1500)])
     raise ValueError(name)
 
 

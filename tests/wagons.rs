@@ -262,6 +262,12 @@ fn a_wagon_that_falls_leaves_a_wreck() {
 fn wagons_are_recruited_from_the_panel_and_shown_by_their_hit_points() {
     let mut world = common::world("match");
     let money = world.economy.money(Team::Blue);
+    let locked = |world: &rts::World, kind| hud::button(world, Action::Recruit { kind }).label;
+    assert_eq!((locked(&world, Kind::Gunner), locked(&world, Kind::Gatling)), ("LIV".into(), "L+G".into()));
+    let bt = world.tuning.buildings.clone();
+    for kind in [rts::buildings::Kind::Livery, rts::buildings::Kind::Gunsmith] {
+        rts::buildings::raise(&mut world.terrain, Team::Blue, kind, &bt);
+    }
     let gunner = hud::button(&world, Action::Recruit { kind: Kind::Gunner });
     let gatling = hud::button(&world, Action::Recruit { kind: Kind::Gatling });
     assert_eq!((gunner.label.as_str(), gatling.label.as_str()), ("200", "260"));

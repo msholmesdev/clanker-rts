@@ -65,3 +65,64 @@ GbbbbbbbbbG.hh
 GGGGGGGGGGG.hh
 .kGk...kGk.h.h
 .GkG...GkG.h.h
+
+# The buildings on the panel's build buttons: the origin under the middle.
+
+sprite icon_gunsmith
+origin 6 9
+shade topleft
+outline ramp k
+.............
+.............
+.............
+.............
+GGGGGGGGgL...
+.....GGGGhhh.
+......G..hhhh
+.........hhh.
+.............
+.............
+
+sprite icon_powder_house
+origin 5 9
+shade topleft
+outline ramp k
+.......y..
+......y...
+...oooo...
+..GGGGGG..
+..oOooooo.
+..tttttt..
+..twtwtw..
+..oOooooo.
+..GGGGGG..
+...oooo...
+
+sprite icon_livery
+origin 6 9
+shade topleft
+outline ramp k
+...gggggg...
+..gLLggggg..
+.gL.k..k.gg.
+.gL......gg.
+.gL......gg.
+.gLk....kgg.
+.gL......gg.
+.gg......gg.
+.gk......kg.
+.GG......GG.
+
+sprite icon_saloon
+origin 5 8
+shade topleft
+outline ramp k
+...wwwww...
+..wwwwwww..
+..UaaaaaU..
+..UayaaaULL
+..UayaaaU.L
+..UayaaaU.L
+..UaaaaaULL
+..UaaaaaU..
+..UUUUUUU..

@@ -7,6 +7,9 @@
 //! digit alone selects it again, Shift and the digit add it. The minimap moves
 //! the view with the left button and orders a move with the right.
 //!
+//! A click on blue's fort or one of its lots selects the fort, and the panel
+//! shows what can be built there.
+//!
 //! The panel's Throw button aims a throw: the next left click in the view sends
 //! the selected dynamiters to throw at that spot, Shift to queue, and a right
 //! click puts the throw away.
@@ -53,6 +56,9 @@ pub struct Control {
     pub marker: Option<Marker>,
     /// Whether a throw is being aimed: the next left click in the view is it.
     pub aiming: bool,
+    /// Whether blue's fort is selected, and no squad.
+    #[serde(default)]
+    pub fort: bool,
 }
 
 impl Control {
@@ -66,6 +72,7 @@ impl Control {
             minimap_held: false,
             marker: None,
             aiming: false,
+            fort: false,
         }
     }
 
@@ -84,6 +91,17 @@ pub fn squad_at(squads: &[Squad], p: Vec2, team: Team) -> Option<u32> {
 /// The team whose standing fort is under `p`, if it is `team`'s.
 pub fn fort_at(terrain: &Terrain, p: Vec2, team: Team) -> Option<Team> {
     terrain.forts.iter().find(|fort| fort.team == team && fort.hp > 0.0 && fort.rect().contains(p)).map(|fort| fort.team)
+}
+
+/// Whether `p` is on `team`'s standing fort or one of its lots.
+pub fn base_at(terrain: &Terrain, p: Vec2, team: Team) -> bool {
+    fort_at(terrain, p, team).is_some()
+        || terrain.buildings.iter().any(|building| building.team == team && building.rect().contains(p))
+}
+
+/// The building of `team` up under `p`, standing or going up.
+pub fn building_at(terrain: &Terrain, p: Vec2, team: Team) -> Option<u32> {
+    terrain.buildings.iter().find(|b| b.team == team && b.up() && b.rect().contains(p)).map(|b| b.id)
 }
 
 /// The spots `n` squads ordered to `p` together go to: `p`, then the places
@@ -155,7 +173,7 @@ pub fn step(
                 Some(p) => view::to_world(control.camera, (p.0, p.1.min(view::VIEW_H as i32 - 1))),
                 None => start,
             };
-            select(control, squads, start, end, input.shift);
+            select(control, squads, terrain, start, end, input.shift);
         }
     }
 
@@ -186,14 +204,25 @@ pub fn step(
         } else {
             control.selected = control.groups[n].clone();
         }
+        if !input.ctrl {
+            control.fort = false;
+        }
     }
     prune(control, squads);
     action
 }
 
-/// The squads selected by a click at `start` or a box from `start` to `end`.
-fn select(control: &mut Control, squads: &[Squad], start: Vec2, end: Vec2, add: bool) {
-    let picked: Vec<u32> = if (end.x - start.x).abs() < CLICK && (end.y - start.y).abs() < CLICK {
+/// The squads selected by a click at `start` or a box from `start` to `end`;
+/// a click on no squad but blue's fort or a lot of its selects the fort.
+fn select(control: &mut Control, squads: &[Squad], terrain: &Terrain, start: Vec2, end: Vec2, add: bool) {
+    let click = (end.x - start.x).abs() < CLICK && (end.y - start.y).abs() < CLICK;
+    if click && squad_at(squads, end, Team::Blue).is_none() && base_at(terrain, end, Team::Blue) {
+        control.selected.clear();
+        control.fort = true;
+        return;
+    }
+    control.fort = false;
+    let picked: Vec<u32> = if click {
         squad_at(squads, end, Team::Blue).into_iter().collect()
     } else {
         let rect = Rect::new(
@@ -223,7 +252,7 @@ fn select(control: &mut Control, squads: &[Squad], start: Vec2, end: Vec2, add: 
 }
 
 /// The selected squads ordered to `at`: an attack on the enemy squad there, or
-/// on the enemy's fort, or a move, spread round it.
+/// on the enemy's fort or one of its buildings, or a move, spread round it.
 fn order(
     control: &mut Control,
     squads: &mut [Squad],
@@ -240,19 +269,25 @@ fn order(
     }
     let enemy = squad_at(squads, at, Team::Red);
     let fort = fort_at(terrain, at, Team::Red);
-    let attack = enemy.is_some() || fort.is_some();
-    match (enemy, fort) {
-        (Some(target), _) => {
+    let building = building_at(terrain, at, Team::Red);
+    let attack = enemy.is_some() || fort.is_some() || building.is_some();
+    match (enemy, fort, building) {
+        (Some(target), _, _) => {
             for &i in &chosen {
                 squads[i].order(Order::Attack { squad: target }, queue);
             }
         }
-        (None, Some(team)) => {
+        (None, Some(team), _) => {
             for &i in &chosen {
                 squads[i].order(Order::Siege { fort: team }, queue);
             }
         }
-        (None, None) => {
+        (None, None, Some(id)) => {
+            for &i in &chosen {
+                squads[i].order(Order::Raze { building: id }, queue);
+            }
+        }
+        (None, None, None) => {
             let spots = spread(at, chosen.len(), terrain);
             for (&i, to) in chosen.iter().zip(spots) {
                 squads[i].order(Order::Move { to }, queue);
@@ -314,6 +349,22 @@ pub fn prune(control: &mut Control, squads: &[Squad]) {
     }
     if !can_throw(control, squads) {
         control.aiming = false;
+    }
+}
+
+/// The mark round blue's fort and its lots when it is selected.
+pub fn draw_fort_mark(d: &mut DrawList, control: &Control, terrain: &Terrain) {
+    if !control.fort {
+        return;
+    }
+    let mark = Color::hex(0xe8f070);
+    let fort = terrain.fort(Team::Blue);
+    let r = fort.rect();
+    d.rect_outline(Rect::new(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0), mark).tag("fort_mark", 0);
+    for building in terrain.buildings.iter().filter(|building| building.team == Team::Blue) {
+        let r = building.rect();
+        d.rect_outline(Rect::new(r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 2.0), Color::rgba(232, 240, 112, 120))
+            .tag("fort_mark", building.id);
     }
 }
 

@@ -11,6 +11,11 @@ wall shows its face, standing up from where it is on the ground.
   the walls, the barracks with the team's roof, the gate on the right with its
   doors swung open, and the yard's barrels, crates and hay. Frame 0 whole, 1
   and 2 broken and burnt, 3 the ruin: `terrain::fort_frame`.
+- `gunsmith_blue`, `powder_house_blue`, `livery_blue`, `saloon_blue`, 40x48,
+  in the forts' file, each on its lot of 3x3 cells by the fort, 32 wide over
+  its 24, its origin on the lot's middle: frame 0 standing, 1 its frame of
+  timbers going up, 2 the ruin, 3 the empty lot, pegged out:
+  `buildings::frame`.
 - `gold_claim`, `water_tower`, `depot`: each stands at the back of its claim's
   ring, its origin below it on the claim's middle, so men on the claim stand in
   front of it. `FLAGS` prints where each claim's flag goes, for
@@ -506,6 +511,398 @@ def depot():
     return c.rows()
 
 
+# The fort's buildings, 40x48: the lot, 24x24, is x 8..31, y 22..45, the origin
+# on its middle; a building is 32 wide, overhanging its lot as the fort does
+# its cells, and its front wall's foot is on the lot's bottom row but one.
+BW, BH = 40, 48
+LX0, LY0, LX1, LY1 = 8, 22, 32, 46
+FOOT = 44
+
+
+def planks_v(c, x0, x1, y0, y1):
+    """A wall of upright boards, lit on the left, its right edge and foot dark."""
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            ch = "O" if (x - x0) % 3 == 0 else "o"
+            if x == x1 - 1:
+                ch = "W"
+            c.px(x, y, ch)
+    for x in range(x0, x1):
+        c.px(x, y1 - 1, "W")
+
+
+def planks_h(c, x0, x1, y0, y1):
+    """A wall of clapboards: a dark line under every third row."""
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            ch = "W" if (y - y0) % 3 == 2 else ("O" if x == x0 else "o")
+            if x == x1 - 1:
+                ch = "W"
+            c.px(x, y, ch)
+
+
+def window(c, x0, y0, w, h, lit=False):
+    """Panes in a dark frame, a glint top left, or lit from inside."""
+    for y in range(y0, y0 + h):
+        for x in range(x0, x0 + w):
+            if lit:
+                ch = "y" if x == x0 + w // 2 or y == y0 + h // 2 else "U"
+            else:
+                ch = "W" if x == x0 + w // 2 else "G"
+            c.px(x, y, ch)
+    if not lit:
+        c.px(x0, y0, "L")
+        c.px(x0 + 1, y0, "L")
+        c.px(x0, y0 + 1, "L")
+    for x in range(x0 - 1, x0 + w + 1):
+        c.px(x, y0 + h, "W")
+        c.px(x, y0 - 1, "W")
+
+
+def boardwalk(c, x0, x1):
+    for x in range(x0, x1):
+        c.px(x, FOOT - 1, "W" if x % 4 == 3 else "O")
+        c.px(x, FOOT, "o")
+        c.px(x, FOOT + 1, "W")
+
+
+def false_front(c, x0, x1, y0, y1, crown):
+    """A false front of clapboards over the roof, its cornice jutting, a
+    stepped crown `crown` wide on top."""
+    planks_h(c, x0, x1, y0, y1)
+    mid = (x0 + x1) // 2
+    planks_h(c, mid - crown // 2, mid + crown // 2, y0 - 4, y0)
+    for x in range(mid - crown // 2 - 1, mid + crown // 2 + 1):
+        c.px(x, y0 - 5, "W")
+    for x in range(mid - crown // 2, mid + crown // 2):
+        c.px(x, y0 - 4, "O")
+    for x in range(x0 - 1, x1 + 1):
+        c.px(x, y0, "O")
+        c.px(x, y0 + 1, "W")
+
+
+def gunsmith():
+    """A shop under a false front, a rifle painted on its sign, the team's
+    awning, rifles in its window, a boardwalk."""
+    c = Canvas(BW, BH)
+    planks_v(c, 4, 36, 24, FOOT + 1)
+    false_front(c, 5, 35, 10, 24, 18)
+    # The sign: a rifle on a board.
+    for y in range(13, 21):
+        for x in range(8, 32):
+            c.px(x, y, "W" if y in (13, 20) or x in (8, 31) else "a")
+    for x in range(11, 25):
+        c.px(x, 16, "G")
+    c.px(11, 15, "G")
+    for x in range(22, 29):
+        c.px(x, 17, "h")
+    for x in range(25, 29):
+        c.px(x, 18, "h")
+    c.px(28, 16, "h")
+    c.px(20, 17, "G")
+    # The awning, scalloped, on two posts.
+    for x in range(3, 37):
+        c.px(x, 25, "P")
+        c.px(x, 26, "b")
+        c.px(x, 27, "b" if x % 3 else "P")
+        if x % 2 == 0:
+            c.px(x, 28, "B")
+    for x in (5, 34):
+        for y in range(28, FOOT - 1):
+            c.px(x, y, "W")
+    window(c, 8, 32, 8, 6)
+    for x in range(8, 16):
+        c.px(x, 34, "g")
+        c.px(x, 36, "h")
+    window(c, 28, 32, 4, 6)
+    # The door.
+    for y in range(30, FOOT - 1):
+        for x in range(19, 26):
+            c.px(x, y, "H" if x in (19, 25) or y == 30 else ("h" if y not in (35, 36) else "H"))
+    c.px(24, 37, "y")
+    boardwalk(c, 2, 38)
+    return c.rows()
+
+
+def powder_house():
+    """A squat magazine of stone under a tin roof, its iron-banded door under
+    a red board, crates of TNT and a keg by it, the team's pennant on top."""
+    c = Canvas(BW, BH)
+    for y in range(26, FOOT + 1):
+        row = y - 26
+        for x in range(7, 33):
+            ch = "R" if row % 4 == 3 or (x + (row // 4) * 3) % 6 == 0 else "r"
+            if x == 7:
+                ch = "Q"
+            if x == 32:
+                ch = "R"
+            c.px(x, y, ch)
+    for x in range(7, 33):
+        c.px(x, FOOT, "R")
+        c.px(x, FOOT + 1, "W")
+    # The roof: tin, in rows to its ridge.
+    for j in range(11):
+        y = 25 - j
+        for x in range(4 + j, 36 - j):
+            ch = "L" if x == 4 + j else ("G" if x % 3 == 0 else "g")
+            if j == 0 or x == 35 - j:
+                ch = "G"
+            c.px(x, y, ch)
+    for x in range(15, 25):
+        c.px(x, 14, "L" if x < 20 else "g")
+    # The pennant.
+    for y in range(3, 15):
+        c.px(20, y, "g")
+    for y, w in ((3, 6), (4, 5), (5, 3), (6, 1)):
+        for x in range(21, 21 + w):
+            c.px(x, y, "P" if y == 3 else "b")
+    # The red board and the door.
+    for x in range(14, 26):
+        c.px(x, 28, "t")
+        c.px(x, 29, "w" if x % 2 else "t")
+        c.px(x, 30, "t")
+    for y in range(32, FOOT):
+        for x in range(17, 23):
+            c.px(x, y, "G" if y in (34, 40) else ("h" if x < 22 else "H"))
+        c.px(16, y, "W")
+        c.px(23, y, "W")
+    c.px(21, 37, "L")
+    # Two crates of TNT stacked, and a keg.
+    for bx, by in ((29, 38), (31, 33)):
+        for y in range(by, by + 6):
+            for x in range(bx, bx + 6):
+                c.px(x, y, "W" if y == by or x == bx + 5 else ("t" if y == by + 2 else "o"))
+    for y in range(38, FOOT + 1):
+        for x in range(2, 7):
+            c.px(x, y, "G" if y in (39, 43) else ("O" if x == 2 else ("W" if x == 6 else "o")))
+    return c.rows()
+
+
+def livery():
+    """A barn, its gable to the south under the team's roof, its hay door and
+    hoist, the big doors braced, a horseshoe over them, a bale and a trough."""
+    c = Canvas(BW, BH)
+    planks_v(c, 4, 36, 22, FOOT + 1)
+    # The gable, and the roof's two slopes over it.
+    for y in range(2, 22):
+        hw = 3 + (y - 2) * 0.82
+        x0, x1 = int(20 - hw), int(20 + hw)
+        for x in range(x0, x1):
+            if x - x0 < 3:
+                ch = "P"
+            elif x1 - 1 - x < 3:
+                ch = "b" if x1 - 1 - x == 2 else "B"
+            else:
+                ch = "O" if x % 3 == 0 else "o"
+            c.px(x, y, ch)
+    for x in range(1, 39):
+        c.px(x, 21, "P" if x < 20 else "b")
+        c.px(x, 22, "B")
+    # The hay door, the hay, and the hoist over it.
+    for x in range(17, 24):
+        c.px(x, 7, "W")
+    c.px(20, 8, "J")
+    c.px(20, 9, "J")
+    for y in range(11, 18):
+        for x in range(16, 24):
+            c.px(x, y, "W" if x in (16, 23) or y == 11 else "H")
+    for x in range(17, 23):
+        c.px(x, 15, "a")
+        c.px(x, 16, "J" if x % 2 else "a")
+        c.px(x, 17, "a")
+    c.px(18, 14, "U")
+    c.px(21, 14, "a")
+    # The big doors, braced, and the horseshoe over them.
+    for y in range(29, FOOT):
+        t = (y - 29) / 14.0
+        for x in range(10, 30):
+            ch = "o"
+            if x in (10, 19, 20, 29) or y == 29:
+                ch = "W"
+            elif x in (int(10 + 9 * t), int(19 - 9 * t), int(20 + 9 * t), int(29 - 9 * t)):
+                ch = "O"
+            c.px(x, y, ch)
+    for x in (18, 21):
+        c.px(x, 25, "L")
+        c.px(x, 26, "g")
+    for x in (19, 20):
+        c.px(x, 27, "g")
+    # A bale, and a trough.
+    for y in range(38, FOOT + 1):
+        for x in range(31, 38):
+            c.px(x, y, "W" if y == FOOT else ("U" if y == 38 else ("J" if x in (33, 35) else "a")))
+    for y in range(40, FOOT + 1):
+        for x in range(1, 9):
+            if y == 40:
+                ch = "O"
+            elif y == 41 and 1 < x < 8:
+                ch = "L" if x < 3 else "g"
+            else:
+                ch = "W" if x in (1, 8) or y == FOOT else "o"
+            c.px(x, y, ch)
+    return c.rows()
+
+
+def saloon():
+    """Two floors behind a tall false front with its gilt sign, the team's
+    balcony on posts, lit windows and the swinging doors, a boardwalk."""
+    c = Canvas(BW, BH)
+    planks_h(c, 4, 36, 13, FOOT + 1)
+    false_front(c, 6, 34, 4, 13, 16)
+    for y in range(5, 11):
+        for x in range(9, 31):
+            if y in (5, 10) or x in (9, 30):
+                ch = "Z"
+            elif (y in (7, 8)) and x % 3 != 0 and 11 <= x <= 28:
+                ch = "W"
+            else:
+                ch = "y"
+            c.px(x, y, ch)
+    for x in (8, 18, 28):
+        window(c, x, 15, 4, 5)
+    # The balcony and its posts.
+    for x in range(3, 37):
+        c.px(x, 22, "P")
+        c.px(x, 23, "b" if x % 2 else "B")
+        c.px(x, 24, "b" if x % 2 else "B")
+        c.px(x, 25, "B")
+        c.px(x, 26, "W")
+    for x in (5, 34):
+        for y in range(27, FOOT - 1):
+            c.px(x, y, "W")
+    # The lit windows below, and the doors.
+    window(c, 8, 31, 6, 6, lit=True)
+    window(c, 26, 31, 6, 6, lit=True)
+    for y in range(29, FOOT - 1):
+        for x in range(16, 24):
+            c.px(x, y, "H")
+    for y in range(32, 39):
+        for x in range(16, 24):
+            c.px(x, y, "W" if x in (16, 19, 20, 23) else ("O" if y % 2 else "o"))
+    c.px(18, 33, "U")
+    c.px(21, 33, "U")
+    boardwalk(c, 2, 38)
+    return c.rows()
+
+
+def rising(seed):
+    """A frame of timbers going up on its floor: posts, beams, a brace, a
+    ladder, planks stacked in front."""
+    rng = random.Random(seed)
+    c = Canvas(BW, BH)
+    for y in range(36, FOOT + 1):
+        for x in range(4, 36):
+            c.px(x, y, "W" if y == FOOT else ("o" if (x + y) % 5 else "O"))
+    tops = [18 + rng.randrange(0, 5) for _ in range(4)]
+    for x, top in zip((5, 14, 24, 33), tops):
+        for y in range(top, 37):
+            c.px(x, y, "O")
+            c.px(x + 1, y, "W")
+    for x in range(5, 35):
+        c.px(x, 27, "o")
+        c.px(x, 28, "W")
+    for x in range(5, 26):
+        c.px(x, max(tops[:3]), "o")
+        c.px(x, max(tops[:3]) + 1, "W")
+    for i in range(9):
+        c.px(15 + i, 35 - i, "O")
+        c.px(16 + i, 35 - i, "W")
+    # The ladder.
+    for y in range(22, 37):
+        c.px(28, y, "h")
+        c.px(30, y, "h")
+        if y % 3 == 0:
+            c.px(29, y, "J")
+    # Planks stacked in front, and a sawhorse.
+    for y, ch in ((41, "O"), (42, "o"), (43, "W")):
+        for x in range(1, 14):
+            c.px(x, y, ch)
+    for x in range(30, 38):
+        c.px(x, 40, "O")
+    for x, y in ((31, 41), (31, 42), (36, 41), (36, 42)):
+        c.px(x, y, "W")
+    return c.rows()
+
+
+def ruin(seed, kind):
+    """Ash on the lot, charred posts and beams, and what was left of it."""
+    rng = random.Random(seed)
+    c = Canvas(BW, BH)
+    for _ in range(5):
+        cx, cy = rng.randrange(10, 30), rng.randrange(32, 42)
+        rx, ry = rng.randrange(6, 11), rng.randrange(3, 5)
+        for y in range(cy - ry, cy + ry + 1):
+            for x in range(cx - rx, cx + rx + 1):
+                if ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1 and LY0 + 6 <= y <= FOOT + 1:
+                    c.px(x, y, rng.choice("WWHH"))
+    if kind == "powder":
+        # Blown: stones flung about a hole.
+        for y in range(34, 42):
+            for x in range(13, 28):
+                if ((x - 20) / 6.5) ** 2 + ((y - 38) / 3.5) ** 2 <= 1:
+                    c.px(x, y, "k" if ((x - 20) / 5) ** 2 + ((y - 38) / 2.5) ** 2 <= 1 else "H")
+        for _ in range(34):
+            x, y = rng.randrange(1, 38), rng.randrange(28, FOOT + 2)
+            if ((x - 20) / 6.5) ** 2 + ((y - 38) / 3.5) ** 2 <= 1:
+                continue
+            c.px(x, y, "r")
+            c.px(x + 1, y, "R")
+            c.px(x, y - 1, "Q")
+    posts = (9,) if kind == "powder" else (5, 33)
+    for x in posts:
+        top = rng.randrange(20, 30)
+        for y in range(top, FOOT):
+            c.px(x, y, "W")
+            c.px(x + 1, y, "H")
+    for a, b in ((7, 37), (17, 42)):
+        for x in range(a, a + 17):
+            y = b - (x - a) // 3
+            c.px(x, y, "o")
+            c.px(x, y + 1, "W")
+            c.px(x, y + 2, "H")
+    if kind == "livery":
+        # The roof fallen in, half burnt.
+        for y in range(31, 37):
+            for x in range(10 + (y - 31), 29 - (y - 31) // 2):
+                c.px(x, y, rng.choice("BHHWW") if x > 19 else rng.choice("bBBHW"))
+    if kind == "saloon":
+        # The sign, fallen face up.
+        for x in range(12, 26):
+            c.px(x, 39, "Z")
+            c.px(x, 40, "y" if x % 3 else "W")
+            c.px(x, 41, "W")
+    return c.rows()
+
+
+def lot():
+    """The empty lot: a peg at each corner, a line between them, a few stones."""
+    c = Canvas(BW, BH)
+    for i, x in enumerate(range(LX0 + 1, LX1 - 1)):
+        if i % 2 == 0:
+            c.px(x, LY0 + 1, "a")
+            c.px(x, FOOT, "J")
+    for i, y in enumerate(range(LY0 + 2, FOOT)):
+        if i % 2 == 0:
+            c.px(LX0, y, "a")
+            c.px(LX1 - 1, y, "J")
+    for x, y in [(LX0, LY0 + 1), (LX1 - 1, LY0 + 1), (LX0, FOOT), (LX1 - 1, FOOT)]:
+        c.px(x, y - 2, "O")
+        c.px(x, y - 1, "o")
+        c.px(x, y, "W")
+    for x, y in ((14, 30), (23, 36), (17, 40)):
+        c.px(x, y, "r")
+        c.px(x + 1, y, "R")
+    return c.rows()
+
+
+BUILDINGS = [
+    ("gunsmith", gunsmith, "gun"),
+    ("powder_house", powder_house, "powder"),
+    ("livery", livery, "livery"),
+    ("saloon", saloon, "saloon"),
+]
+
+
 def sprite(name, origin, frames, extra=""):
     out = [f"\nsprite {name}\norigin {origin[0]} {origin[1]}\n{extra}"]
     for i, rows in enumerate(frames):
@@ -515,24 +912,15 @@ def sprite(name, origin, frames, extra=""):
     return out
 
 
-# Shadows: a building's silhouette moved SHADOW_AT to the bottom right, the light
-# from the top left, in SHADOW_KEY, the ground's own shadow on sand (the mesas'
-# `shadow` darkens sand `O` to `o`), with the building's origin, drawn under it.
-SHADOW_AT = (6, 5)
+# Shadows: a building's silhouette in SHADOW_KEY, the ground's own shadow on sand
+# (the mesas' `shadow` darkens sand `O` to `o`), with the building's origin. The
+# game draws it under the building moved to the bottom right, the light from the
+# top left (`terrain::SHADOW_AT`), so it falls the same way when red's is flipped.
 SHADOW_KEY = "o"
 
 
-def shadow(frames, at=SHADOW_AT):
-    dx, dy = at
-    out = []
-    for rows in frames:
-        w, h = len(rows[0]), len(rows)
-        out.append([
-            "".join(
-                SHADOW_KEY if 0 <= x - dx < w and 0 <= y - dy < h and rows[y - dy][x - dx] != "." else "."
-                for x in range(w + dx))
-            for y in range(h + dy)])
-    return out
+def shadow(frames):
+    return [["".join(SHADOW_KEY if c != "." else "." for c in r) for r in rows] for rows in frames]
 
 
 fort_file = [
@@ -544,6 +932,14 @@ fort_file = [
 forts = [fort(d) for d in range(4)]
 fort_file += sprite("fort_blue", (36, 48), forts)
 fort_file += sprite("fort_shadow_blue", (36, 48), shadow(forts))
+fort_file.append("\n# The fort's buildings, 40x48, the origin on the middle of their 3x3 lot: frame 0\n")
+fort_file.append("# standing, 1 going up, 2 the ruin, 3 the empty lot: `buildings::frame`; each\n")
+fort_file.append("# over its shadow.\n")
+for i, (name, draw, kind) in enumerate(BUILDINGS):
+    frames = [draw(), rising(50 + i), ruin(60 + i, kind), lot()]
+    fort_file += sprite(f"{name}_blue", (20, 34), frames)
+    # Its shadow standing, going up and in ruins; an empty lot casts none.
+    fort_file += sprite(f"{name}_shadow_blue", (20, 34), shadow(frames[:3]))
 with open("assets/forts.sprites", "w", newline="\n") as f:
     f.writelines(fort_file)
 

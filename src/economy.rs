@@ -6,6 +6,7 @@
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::buildings;
 use crate::control::spread;
 use crate::squads::{Kind, Man, Order, Squad, SquadsTuning, Team};
 use crate::terrain::{Claim, ClaimKind, Terrain};
@@ -147,10 +148,11 @@ pub fn step(
             squad.mend = 0;
             continue;
         }
-        squad.mend = (squad.mend + 1).min(ft.mend_every);
+        let every = buildings::mend_every(terrain, squad.team, ft.mend_every, &tuning.buildings);
+        squad.mend = (squad.mend + 1).min(every);
         let cost = man_cost(&tuning.squads, ft.man_share, squad.kind);
         let money = &mut economy.money[squad.team.index()];
-        if squad.mend >= ft.mend_every && *money >= cost {
+        if squad.mend >= every && *money >= cost {
             *money -= cost;
             squad.mend = 0;
             // He comes out of the gate and walks to his place.
@@ -161,12 +163,14 @@ pub fn step(
     }
 }
 
-/// A squad of `kind` recruited by `team`, if it has the money: it comes out of
-/// the fort's gate and walks a little way out to a free spot. Its id.
+/// A squad of `kind` recruited by `team`, if it has the buildings the kind
+/// needs and the money, less with a saloon: it comes out of the fort's gate and
+/// walks a little way out to a free spot. Its id.
 pub fn recruit(world: &mut World, team: Team, kind: Kind, events: &mut Vec<Event>) -> Option<u32> {
-    let cost = world.tuning.squads.of(kind).cost;
+    let cost = buildings::recruit_cost(world, team, kind);
     let fort = world.terrain.fort(team);
-    if fort.hp <= 0.0 || world.economy.money(team) < cost {
+    let locked = !buildings::unlocked(&world.terrain, team, kind);
+    if fort.hp <= 0.0 || locked || world.economy.money(team) < cost {
         return None;
     }
     let gate = fort.gate();
@@ -222,7 +226,7 @@ const NEUTRAL: Color = Color::hex(0xf0c094);
 /// its flag.
 pub fn draw_claims(d: &mut DrawList, terrain: &Terrain, tuning: &EconomyTuning, tick: u32) {
     for claim in &terrain.claims {
-        d.sprite(claim.kind.shadow(), claim.pos).tag("shadow", claim.id);
+        d.sprite(claim.kind.shadow(), claim.pos + crate::terrain::SHADOW_AT).tag("shadow", claim.id);
         let base = claim.owner.map_or(NEUTRAL, Team::color);
         let radius = tuning.claim_radius;
         match claim.taker {

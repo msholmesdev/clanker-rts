@@ -1680,6 +1680,9 @@ dependencies = [
  "harness",
  "kira",
  "pixels",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "web-time",
  "winit",
 ]
 

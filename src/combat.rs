@@ -9,7 +9,7 @@ use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::squads::{Kind, Order, Squad, Target, Team};
-use crate::terrain::{Fort, Terrain};
+use crate::terrain::Terrain;
 use crate::tnt::{self, Tnt};
 use crate::wagons;
 use crate::{Event, Tuning};
@@ -69,15 +69,17 @@ pub struct Combat {
 enum Shot {
     Man { squad: u32, man: usize, damage: f32 },
     Fort { team: Team, damage: f32 },
+    Building { id: u32, damage: f32 },
 }
 
-/// What `squad` fires or throws at: its order's squad, fort or spot when that
-/// is in range, or else the nearest enemy squad in range, or else the enemy's
-/// fort in range. None while it walks, but for the gun wagon, which fires on
+/// What `squad` fires or throws at: its order's squad, fort, building or spot
+/// when that is in range, or else the nearest enemy squad in range, or else the
+/// enemy's fort in range, or else the nearest of the enemy's buildings up. None while it walks, but for the gun wagon, which fires on
 /// the move. Of its own choosing, it skips a spot
 /// with a man of its side within `safe` of it: a dynamiter's blast radius,
 /// 0 for a gun.
-pub fn choose_target(squad: &Squad, squads: &[Squad], forts: &[Fort], range: f32, safe: f32) -> Option<Target> {
+pub fn choose_target(squad: &Squad, squads: &[Squad], terrain: &Terrain, range: f32, safe: f32) -> Option<Target> {
+    let forts = &terrain.forts;
     if squad.moving && !squad.kind.fires_moving() || squad.men.is_empty() {
         return None;
     }
@@ -100,6 +102,13 @@ pub fn choose_target(squad: &Squad, squads: &[Squad], forts: &[Fort], range: f32
                 return Some(Target::Fort { team: *team });
             }
         }
+        Some(Order::Raze { building: id }) => {
+            if let Some(building) = terrain.buildings.iter().find(|b| b.id == *id && b.up())
+                && building.distance_to(squad.pos) <= range
+            {
+                return Some(Target::Building { id: *id });
+            }
+        }
         Some(Order::Throw { at, .. }) if squad.pos.distance(*at) <= range => {
             return Some(Target::Spot { pos: *at });
         }
@@ -112,23 +121,38 @@ pub fn choose_target(squad: &Squad, squads: &[Squad], forts: &[Fort], range: f32
         .filter(|(d, _)| *d <= range)
         .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
         .map(|(_, id)| Target::Squad { id });
-    nearest.or_else(|| {
-        let enemy = squad.team.other();
-        standing(enemy)
-            .filter(|fort| fort.distance_to(squad.pos) <= range && !ours(fort.nearest(squad.pos)))
-            .map(|_| Target::Fort { team: enemy })
-    })
+    let enemy = squad.team.other();
+    nearest
+        .or_else(|| {
+            standing(enemy)
+                .filter(|fort| fort.distance_to(squad.pos) <= range && !ours(fort.nearest(squad.pos)))
+                .map(|_| Target::Fort { team: enemy })
+        })
+        .or_else(|| {
+            terrain
+                .buildings
+                .iter()
+                .filter(|b| b.team == enemy && b.up() && !ours(b.nearest(squad.pos)))
+                .map(|b| (b.distance_to(squad.pos), b.id))
+                .filter(|(d, _)| *d <= range)
+                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+                .map(|(_, id)| Target::Building { id })
+        })
 }
 
 /// The spot a man at `from` throws at for `target`, and a wagon turns to: a
-/// squad's middle, a point just inside the fort's wall that faces him, or the
-/// spot ordered.
-fn throw_spot(target: Target, from: Vec2, squads: &[Squad], forts: &[Fort]) -> Option<Vec2> {
+/// squad's middle, a point just inside the fort's or the building's wall that
+/// faces him, or the spot ordered.
+fn throw_spot(target: Target, from: Vec2, squads: &[Squad], terrain: &Terrain) -> Option<Vec2> {
     match target {
         Target::Squad { id } => squads.iter().find(|squad| squad.id == id).map(|squad| squad.pos),
-        Target::Fort { team } => forts.iter().find(|fort| fort.team == team).map(|fort| {
+        Target::Fort { team } => terrain.forts.iter().find(|fort| fort.team == team).map(|fort| {
             let wall = fort.nearest(from);
             wall + (fort.pos - wall).normalized() * 4.0
+        }),
+        Target::Building { id } => terrain.buildings.iter().find(|b| b.id == id).map(|b| {
+            let wall = b.nearest(from);
+            wall + (b.pos - wall).normalized() * 4.0
         }),
         Target::Spot { pos } => Some(pos),
     }
@@ -157,7 +181,7 @@ fn throw(
             continue;
         }
         let from = squads[si].men[mi].pos;
-        let Some(spot) = throw_spot(target, from, squads, &terrain.forts) else { return };
+        let Some(spot) = throw_spot(target, from, squads, terrain) else { return };
         let distance = from.distance(spot);
         if distance > kt.range {
             squads[si].men[mi].reload = 6;
@@ -206,7 +230,7 @@ pub fn step(
         .iter()
         .map(|squad| {
             let safe = if squad.kind.throws() { tuning.tnt.radius + 4.0 } else { 0.0 };
-            choose_target(squad, squads, &terrain.forts, tuning.squads.of(squad.kind).range, safe)
+            choose_target(squad, squads, terrain, tuning.squads.of(squad.kind).range, safe)
         })
         .collect();
     let mut shots = Vec::new();
@@ -218,7 +242,7 @@ pub fn step(
         // A standing wagon turns to what it fires at.
         if squads[si].kind.wagon()
             && !squads[si].moving
-            && let Some(at) = throw_spot(target, squads[si].pos, squads, &terrain.forts)
+            && let Some(at) = throw_spot(target, squads[si].pos, squads, terrain)
         {
             let turn = tuning.squads.wagon_turn * DT;
             for man in &mut squads[si].men {
@@ -258,6 +282,12 @@ pub fn step(
                     let to = wall + vec2(rng.range_f32(-6.0, 6.0), rng.range_f32(-6.0, 6.0));
                     let to = fort.nearest(to);
                     (to, Shot::Fort { team, damage: kt.damage * tuning.forts.small_arms })
+                }
+                Target::Building { id } => {
+                    let Some(building) = terrain.buildings.iter().find(|b| b.id == id) else { break };
+                    let wall = building.nearest(from);
+                    let to = building.nearest(wall + vec2(rng.range_f32(-5.0, 5.0), rng.range_f32(-5.0, 5.0)));
+                    (to, Shot::Building { id, damage: kt.damage * tuning.forts.small_arms })
                 }
                 // A gun's orders name no spot.
                 Target::Spot { .. } => break,
@@ -313,6 +343,11 @@ pub fn step(
                     && fort.hurt(damage)
                 {
                     events.push(Event::FortDestroyed { team });
+                }
+            }
+            Shot::Building { id, damage } => {
+                if let Some(building) = terrain.buildings.iter_mut().find(|b| b.id == id) {
+                    building.hurt(damage);
                 }
             }
         }

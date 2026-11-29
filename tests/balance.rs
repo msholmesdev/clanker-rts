@@ -148,23 +148,41 @@ fn duel_table() {
 struct Outcome {
     winner: Option<Team>,
     frames: u32,
-    /// By team: squads raised, squads lost, claims taken.
+    /// By team: squads raised, squads lost, claims taken, buildings begun
+    /// and burnt, and the money spent on buildings.
     raised: [usize; 2],
     lost: [usize; 2],
     taken: [usize; 2],
+    built: [usize; 2],
+    burnt: [usize; 2],
+    spent: [u32; 2],
 }
 
 fn self_play(seed: u64, tuning: &Tuning, limit: u32) -> Outcome {
     let mut tuning = Tuning { start: "match".into(), ..tuning.clone() };
     tuning.ai.blue = true;
     let mut world = World::new(seed, tuning);
-    let mut out = Outcome { winner: None, frames: 0, raised: [0; 2], lost: [0; 2], taken: [0; 2] };
+    let mut out = Outcome {
+        winner: None,
+        frames: 0,
+        raised: [0; 2],
+        lost: [0; 2],
+        taken: [0; 2],
+        built: [0; 2],
+        burnt: [0; 2],
+        spent: [0; 2],
+    };
     while world.screen == Screen::Play && out.frames < limit {
         for event in common::step(&mut world, Input::NONE) {
             match event {
                 Event::Recruited { team, .. } => out.raised[team.index()] += 1,
                 Event::SquadLost { team, .. } => out.lost[team.index()] += 1,
                 Event::ClaimTaken { team, .. } => out.taken[team.index()] += 1,
+                Event::BuildStarted { team, kind, .. } => {
+                    out.built[team.index()] += 1;
+                    out.spent[team.index()] += world.tuning.buildings.cost(kind);
+                }
+                Event::BuildingLost { team, .. } => out.burnt[team.index()] += 1,
                 _ => {}
             }
         }
@@ -191,7 +209,7 @@ fn self_play_table() {
             frames.push(o.frames);
         }
         println!(
-            "seed {seed:>2}: {:>5} frames, winner {:<4}  raised {:>2}/{:<2} lost {:>2}/{:<2} claims {:>2}/{:<2}",
+            "seed {seed:>2}: {:>5} frames, winner {:<4}  raised {:>2}/{:<2} lost {:>2}/{:<2} claims {:>2}/{:<2} built {}/{} burnt {}/{} on buildings ${}/${}",
             o.frames,
             o.winner.map_or("none", |t| if t == Team::Blue { "blue" } else { "red" }),
             o.raised[0],
@@ -200,6 +218,12 @@ fn self_play_table() {
             o.lost[1],
             o.taken[0],
             o.taken[1],
+            o.built[0],
+            o.built[1],
+            o.burnt[0],
+            o.burnt[1],
+            o.spent[0],
+            o.spent[1],
         );
     }
     frames.sort_unstable();

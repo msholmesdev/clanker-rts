@@ -2,13 +2,13 @@
 
 ## Status
 
-Written by session 8, 2026-11-28. Read this first, then the milestone in hand.
+Written by session 9, 2026-11-29. Read this first, then the milestone in hand.
 
-- **M7, stances and solid ground**, is done (see "M7 as built" at the end). Next is **M8, buildings at the fort**, then M9, claim upgrades: the owner asked for both in session 8.
-- M6 is done but for the owner, who has not played or listened yet; what the owner finds comes before M8.
+- **M8, buildings at the fort**, is done (see "M8 as built" at the end). Next is **M9, claim upgrades**, which the owner asked for in session 8.
+- M7 is done (see "M7 as built"). M6 is done but for the owner, who has not played or listened to M6, M7 or M8 yet; what the owner finds comes before M9.
 - M1 to M5 are done: see "M1 as built" to "M5 as built" below for what each left and how it is checked.
 - Known wrong or thin: see "Open" at the end of each "as built".
-- The art rework of 2026-11-29 (branch `art-ground`) moved the ground to the engine's A98 `ground` lines: see "Decided in the art rework" below.
+- The art rework of 2026-11-29 (branch `art-ground`, merged after M8) moved the ground to the engine's A98 `ground` lines and gave the fort, the claims and M8's buildings palette shadows: see "Decided in the art rework" below.
 
 ## The game
 
@@ -77,12 +77,21 @@ Decided in session 8, the owner leaving the art to the agent and asking for stan
 - The computer: defenders and attackers fight, the rest hold, a squad worth less than `ai.flee_below` of its cost retreats; a squad of men short of them by its fort is given no claim until it is whole (`ai::mending`).
 - Trees, saguaros and the claims' buildings are solid cells of the map (`building`, two rows of cells behind each claim's 2x2, as wide as its walls). The fort stays 6x6; M8's buildings make the base bigger.
 
+Decided in session 9, the owner saying "start m8":
+
+- Each fort has four lots of 3x3 cells, one a kind of building, fixed: blue's gunsmith and livery north of the fort, its powder house and saloon south, out of the way of the gate; red's are their twins. A lot is a solid cell of the map (`lot`) whatever stands on it, so nothing that builds or burns changes the map or a path.
+- A building goes up over `buildings.build_steps`, from `start_hp` to `hp`, can be fired at and blown while it does, stands, and at no hit points burns to a ruin, which can be built again. Small arms do `forts.small_arms` of their damage to it and a blast `tnt.fort` times a man's, as to a fort.
+- Unlocks: pistoleros from the fort, riflemen the gunsmith, dynamiters the powder house, the gun wagon the livery, the Gatling the livery and the gunsmith; a kind locked shows the building it lacks on its button (GUN, TNT, LIV, L+G). The saloon: recruits at `saloon_cost` of their cost, men back by the fort in `saloon_mend` of the steps. A powder house that burns blows as `powder_sticks` sticks of `powder_damage` about its lot.
+- A left click on blue's fort or one of its lots, on no squad, selects the fort: the panel shows the four build buttons where the selection goes, each with its cost, how far up it is, or OK. Any other selection puts the fort away. A right click on an enemy building up orders `Order::Raze`.
+- An idle squad fires at an enemy squad in range, else the enemy fort, else the nearest enemy building up. The computer's plan (`ai.plan`) holds buildings as well as kinds; a kind it lacks a building for has it build that first and wait. Its attackers burn the enemy buildings within `ai.engage` that no enemy squad stands by, then go on to the fort.
+- The sound `hammer` is a building begun or up, for blue.
+
 Decided in the art rework, 2026-11-29, after the owner judged the tiles poor (the grid on every edge, grit, too many colors off the palette), with the engine's A98 ground:
 
 - Sand, trails, grass and the mesas are `ground` lines of `world.map` (`make_map.py`'s `SAND`, `TRAIL`, `GRASS`, `ROCK`), drawn pixel by pixel with edges that wander off the grid; no autotiles. Sand is `J O` in long streaks, trails darker `h J` ruts, grass `J O a` in short streaks, the mesas' top `R r Q` in noise with a rim, the `cliff` face of `ground.sprites` along their southern edge and a shadow of 5 to the bottom right. Rock's edge is `edge 3 12`, so a drawn mesa is never more than 3 pixels (4 at a corner) off its solid cells: `tests/art.rs`.
 - Trees stand on a patch of grass of their own (`ground tree`, the grass's look); saguaros only on bare sand, so neither makes a hole in the grass.
 - Scatter is placed at points (`spacing`, `clump`, `near rock`), not by cell, each sprite's `origin` at its foot; the flowers are on the grass only.
-- Nothing is multiplied: the code's noise layers and half-cell rock shadows are gone, and the buildings' and men's shadows, the panel and the neutral claim ring are palette keys (`o`, `H`, `T`). A match's frame is all palette (`tests/art.rs`); the UI's accents (selection yellow, ping orange) and the effects of a fight are not.
+- Nothing is multiplied: the code's noise layers and half-cell rock shadows are gone, and the buildings' and men's shadows, the panel and the neutral claim ring are palette keys (`o`, `H`, `T`). A building's shadow is its silhouette, drawn `terrain::SHADOW_AT` to the bottom right after any flip, so red's falls the same way as blue's; an empty lot casts none. A match's frame is all palette (`tests/art.rs`); the UI's accents (selection yellow, ping orange) and the effects of a fight are not.
 
 ## Milestones
 
@@ -129,7 +138,7 @@ The map with rocks, fences, barrels, forts and claims, desert ground, the view m
 - The claim buildings and the trees are solid, so squads walk round them. The far horse shows beside the near one, the fort's ruin has rubble, beams and smoke, and blue dynamiters read against the trail. The fort stays 6x6: the buildings of M8 make the fort bigger.
 - Check: a test a stance, of the leash and the return, of the alert and its pause, of the computer's stances, of paths round a claim building and a tree; the route still wins; the `look` line of the dynamiters on the trail.
 
-### M8, buildings at the fort
+### M8, buildings at the fort — done
 
 - Each fort has a few lots beside it. Clicking your fort shows on the panel what can be built there, each with its cost; a building goes up over a few seconds, has hit points, is solid, and burns. Pistoleros come from the fort; the gunsmith unlocks riflemen, the powder house dynamiters (and blasts when it burns), the livery the gun wagon, the livery and the gunsmith together the Gatling; the saloon makes recruits cheaper or quicker and men come back quicker by the fort.
 - The computer builds by its plan. The balance tests and self-play take in what each building is worth.
@@ -301,3 +310,21 @@ Open:
 - A fighting squad fires only at what is in its range, the nearest, not always its attacker. A retreating squad does not fire as it goes, and stays by the fort until given an order.
 - The computer's dynamiters still blast its own men, and its plan was not retuned.
 - The ruin's smoke was seen only behind the loss banner; the claims' buildings were not looked at with squads walking round them.
+
+## M8 as built
+
+Session 9, 2026-11-29. `cargo test` (96 tests, and the three ignored) and `cargo lint` pass; `cargo sim check` over `match` 1800 frames, `match` with `ai.blue` 3600, `wagons` 900, `base` 1200 and the route, and `cargo sim fuzz` of 20 runs over `match` and `base` and 30 over `wagons` pass.
+
+- `src/buildings.rs`: `Kind` (gunsmith, powder house, livery, saloon), `Stage` (lot, rising, standing, ruin), `Building`, kept in `Terrain.buildings` and made from the map's spawns; `needs`, `unlocked`, `can_build`, `build`, `raise` (at once, for the starts and tests), `recruit_cost`, `mend_every`, `step` (going up, and burning, the powder house's sticks lit where it stood), `draw` (in `Terrain::draw`, the forts and buildings drawn from the back), `[buildings]` in the tuning. `Order::Raze` and `Target::Building` in `squads`; `combat` and `tnt` hurt buildings; `control` selects the fort (`Control.fort`, `base_at`, `building_at`) and draws its mark; `hud` the build buttons (`Action::Build`) and the locked recruit buttons; `ai::Step`, a recruit or a build.
+- `tests/buildings.rs` has the lots, a building begun from the panel and up, each kind's unlock, a building shot to a ruin and built again, the raze order, the powder house blowing, the saloon, and the engine's checks through a build; `tests/ai.rs` the plan's builds, a build for a locked kind, and an attacker burning a building. The `base` start shows a building at each stage by blue's fort, and red's all standing.
+- `scripts/make_map.py` writes the lots (`lot` cells, a spawn of each kind on its top-left); a saguaro and a tree by the fort moved. `scripts/make_buildings.py` draws the buildings into `forts.sprites`, 40x48, 32 wide over their lot: the gunsmith a shop with a rifle on its sign, the team's awning and a boardwalk; the powder house of stone under tin, a red board, TNT crates and the team's pennant; the livery a barn under the team's roof with its hay door and braced doors; the saloon two floors behind a gilt sign, the team's balcony, lit windows and swinging doors; each with its frame of timbers going up, its ruin (the powder house's a hole and flung stones, the livery's roof fallen in, the saloon's sign down) and its pegged lot. Their icons, a rifle, a keg, a horseshoe and a mug, are in `ui.sprites`. `scripts/make_sounds.py` writes `hammer.wav`, three knocks on a nail, -29 dB; the other sounds are byte for byte as they were.
+- The route was rewritten for the unlocks: from the title it builds a gunsmith, sends the three squads to the near gold claim, recruits four squads of riflemen with the pay and goes round red's fort to its east side with all seven; it wins at frame 10704.
+- Self-play over seeds 1 to 20: blue 10, red 10, the median match 14649 frames (13424 in M7); each side builds all four, and when its attackers burn the other's, it builds again, $675 to $1675 a match on buildings. The duels are as they were: a building is not in them. The step costs 0.02 to 0.03 ms on the mean, 4 to 6 ms at worst.
+
+Open:
+
+- The owner has not played or heard any of it, M6's, M7's or M8's; the costs and `build_steps` are first guesses, checked only by self-play.
+- Red's buildings are blue's flipped, so their signs read backward; the signs carry no letters, only dots.
+- A building lost has no sound but the powder house's blasts, and no alert or ping.
+- The computer always builds the four in its plan's order and never chooses; its attackers burn buildings only within `engage`, and it does not defend them but as it defends its fort.
+- Recruiting is still at once, so the saloon makes recruits cheaper, not quicker.

@@ -6,12 +6,14 @@
 
 use engine::prelude::*;
 
+use crate::buildings::{self, Stage};
 use crate::squads::{Kind, Team};
 use crate::view::{self, mirror};
 use crate::World;
 
 /// Every start `build` knows.
-pub const NAMES: [&str; 9] = ["match", "skirmish", "cover", "path", "crowd", "claim", "siege", "dynamite", "wagons"];
+pub const NAMES: [&str; 10] =
+    ["match", "skirmish", "cover", "path", "crowd", "claim", "siege", "dynamite", "wagons", "base"];
 
 /// Sets up the start `name` on a world that has its terrain and nothing else.
 pub fn build(world: &mut World, name: &str) {
@@ -109,6 +111,31 @@ pub fn build(world: &mut World, name: &str) {
             world.spawn(Team::Red, Kind::Rifleman, at + vec2(60.0, 20.0));
             world.spawn(Team::Red, Kind::Pistolero, at + vec2(40.0, 0.0));
             world.control.camera = view::centered_on(at);
+        }
+        "base" => {
+            // Blue's fort and lots with a building at each stage: the gunsmith
+            // standing, the powder house half up, the livery a ruin, the saloon
+            // a lot; blue pistoleros out of the gate, and red riflemen 150 east
+            // of them, out of range. Red's buildings all stand.
+            let bt = world.tuning.buildings.clone();
+            buildings::raise(&mut world.terrain, Team::Blue, buildings::Kind::Gunsmith, &bt);
+            for building in world.terrain.buildings.iter_mut().filter(|b| b.team == Team::Blue) {
+                match building.kind {
+                    buildings::Kind::PowderHouse => {
+                        building.stage = Stage::Rising { left: bt.build_steps / 2 };
+                        building.hp = bt.hp / 2.0;
+                    }
+                    buildings::Kind::Livery => building.stage = Stage::Ruin,
+                    _ => {}
+                }
+            }
+            for kind in buildings::Kind::ALL {
+                buildings::raise(&mut world.terrain, Team::Red, kind, &bt);
+            }
+            let gate = world.terrain.fort(Team::Blue).gate();
+            world.spawn(Team::Blue, Kind::Pistolero, gate + vec2(30.0, 0.0));
+            world.spawn(Team::Red, Kind::Rifleman, gate + vec2(180.0, 0.0));
+            world.control.camera = view::centered_on(world.terrain.fort(Team::Blue).pos + vec2(60.0, 0.0));
         }
         other => panic!("no start `{other}`: the starts are title, {}", NAMES.join(", ")),
     }

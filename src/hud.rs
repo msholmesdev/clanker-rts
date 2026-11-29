@@ -3,11 +3,13 @@
 //! camera at 0,0, every command tagged `hud`.
 //!
 //! The recruit buttons are always on the panel: blue has one fort, so there is
-//! nothing to select first.
+//! nothing to select first. With the fort selected, the build buttons take the
+//! place of what is selected.
 
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::buildings::{self, Stage};
 use crate::control;
 use crate::economy;
 use crate::squads::{Kind, Order, Squad, Target, Team};
@@ -36,6 +38,8 @@ pub enum Action {
     Throw,
     /// Turns the selected squads to the next stance.
     Stance,
+    /// Blue starts the building on its lot, for its cost.
+    Build { building: buildings::Kind },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -66,27 +70,58 @@ const ORDERS_X: f32 = 424.0;
 const ORDERS_W: f32 = 52.0;
 const ORDERS_STEP: f32 = 12.0;
 const ORDERS_H: f32 = 11.0;
+/// The left of the build buttons, where the selection is shown, and the step
+/// from one to the next; they are as wide as the recruit buttons.
+const BUILD_X: f32 = 76.0;
+const BUILD_STEP: f32 = 32.0;
 
 /// The buttons on the panel now: a recruit button a kind, each with its cost,
 /// in dollars though too narrow for the sign, and greyed when blue is short of
-/// it, then Stop, Throw and the stance, greyed with no squad or no dynamiters
-/// selected. The stance's label is the first selected squad's stance.
+/// it; a kind locked shows the building it lacks (`buildings::Kind::short`),
+/// greyed. Then Stop, Throw and the stance, greyed with no squad or no
+/// dynamiters selected; the stance's label is the first selected squad's
+/// stance. With the fort selected, a build button a building, with its cost,
+/// how far it is up while it goes up, or OK once it stands.
 pub fn buttons(world: &World) -> Vec<Button> {
     let money = world.economy.money(Team::Blue);
     let mut list: Vec<Button> = Kind::ALL
         .iter()
         .enumerate()
         .map(|(i, &kind)| {
-            let cost = world.tuning.squads.of(kind).cost;
+            let cost = buildings::recruit_cost(world, Team::Blue, kind);
+            let missing = buildings::missing(&world.terrain, Team::Blue, kind);
+            let label = match missing.as_slice() {
+                [] => cost.to_string(),
+                [one] => one.short().to_string(),
+                _ => "L+G".to_string(),
+            };
             Button {
                 rect: Rect::new(RECRUIT_X + i as f32 * RECRUIT_STEP, VIEW_H + 4.0, RECRUIT_W, 32.0),
-                label: cost.to_string(),
+                label,
                 icon: Some(kind.icon()),
                 action: Action::Recruit { kind },
-                enabled: money >= cost,
+                enabled: missing.is_empty() && money >= cost,
             }
         })
         .collect();
+    if world.control.fort {
+        let bt = &world.tuning.buildings;
+        for (i, &kind) in buildings::Kind::ALL.iter().enumerate() {
+            let Some(building) = buildings::of(&world.terrain, Team::Blue, kind) else { continue };
+            let label = match building.stage {
+                Stage::Lot | Stage::Ruin => bt.cost(kind).to_string(),
+                Stage::Rising { left } => format!("{}%", 100 - left * 100 / bt.build_steps.max(1)),
+                Stage::Standing => "OK".to_string(),
+            };
+            list.push(Button {
+                rect: Rect::new(BUILD_X + i as f32 * BUILD_STEP, VIEW_H + 4.0, RECRUIT_W, 32.0),
+                label,
+                icon: Some(kind.icon()),
+                action: Action::Build { building: kind },
+                enabled: buildings::can_build(world, Team::Blue, kind),
+            });
+        }
+    }
     let stance = control::stance(&world.control, &world.squads);
     let orders = [
         ("STOP", Action::Stop, !world.control.selected.is_empty()),
@@ -172,7 +207,7 @@ pub const CONTROLS: [(&str, &str); 10] = [
     ("Left click, drag", "select squads; Shift adds"),
     ("Right click", "move there; on red: attack"),
     ("Shift+right", "queue it after the last order"),
-    ("Panel buttons", "recruit at your fort's gate"),
+    ("Panel buttons", "recruit; click your fort: build"),
     ("THROW, click", "dynamiters blast the spot"),
     ("STANCE", "idle squads hold, fight or flee"),
     ("Minimap", "click: look; right click: send"),
@@ -297,9 +332,12 @@ fn draw_selection(d: &mut DrawList, world: &World) {
     let selected: Vec<&Squad> =
         world.control.selected.iter().filter_map(|id| world.squads.iter().find(|squad| squad.id == *id)).collect();
     match selected.as_slice() {
+        // The build buttons are there.
+        [] if world.control.fort => {}
         [] => {
             d.text(vec2(x, y), "Drag to select,", DIM).tag("hud", 0);
-            d.text(vec2(x, y + 12.0), "right-click: go.", DIM).tag("hud", 0);
+            d.text(vec2(x, y + 11.0), "right-click: go.", DIM).tag("hud", 0);
+            d.text(vec2(x, y + 22.0), "Click fort: build", DIM).tag("hud", 0);
         }
         [squad] => {
             let kt = world.tuning.squads.of(squad.kind);
@@ -314,11 +352,13 @@ fn draw_selection(d: &mut DrawList, world: &World) {
             let what = match (squad.orders.first(), squad.target) {
                 (_, Some(Target::Fort { .. })) if throws => "blasting fort",
                 (_, Some(Target::Fort { .. })) => "firing at fort",
+                (_, Some(Target::Building { .. })) => "burning it",
                 (_, Some(_)) if throws => "throwing",
                 (_, Some(_)) => "firing",
                 (Some(Order::Throw { .. }), None) => "to the throw",
                 (Some(Order::Attack { .. }), None) => "closing in",
                 (Some(Order::Siege { .. }), None) => "to the fort",
+                (Some(Order::Raze { .. }), None) => "to burn it",
                 (Some(Order::Move { .. }), None) => "riding",
                 (None, None) if squad.falling_back => "falling back",
                 (None, None) if squad.moving && squad.path_goal.is_none() => "keeping off",

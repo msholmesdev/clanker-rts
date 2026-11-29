@@ -7,7 +7,8 @@ mod common;
 
 use common::{run_until, steps};
 use engine::prelude::*;
-use rts::ai::{self, Job};
+use rts::ai::{self, Job, Step};
+use rts::buildings;
 use rts::squads::{Kind, Order, Team};
 use rts::stances::{self, Stance};
 use rts::{Event, Screen, Tuning, World};
@@ -62,30 +63,57 @@ fn two_computers_end_a_match_with_a_winner() {
 }
 
 #[test]
-fn red_recruits_by_its_plan_and_saves_for_the_next() {
+fn red_recruits_and_builds_by_its_plan_and_saves_for_the_next() {
     let mut world = a_match(1, false);
     let plan = world.tuning.ai.plan.clone();
-    let mut kinds = Vec::new();
-    for _ in 0..8000 {
+    assert!(plan.iter().any(|step| matches!(step, Step::Build(_))), "the plan builds");
+    let mut done = Vec::new();
+    for _ in 0..12_000 {
         for event in common::step(&mut world, Input::NONE) {
-            if let Event::Recruited { team: Team::Red, kind, .. } = event {
-                kinds.push(kind);
+            match event {
+                Event::Recruited { team: Team::Red, kind, .. } => done.push(Step::Recruit(kind)),
+                Event::BuildStarted { team: Team::Red, kind, .. } => done.push(Step::Build(kind)),
+                _ => {}
             }
         }
-        if kinds.len() >= 4 {
+        if done.len() >= 6 {
             break;
         }
     }
-    assert_eq!(kinds, plan[..4], "red's recruits");
+    assert_eq!(done, plan[..6], "red's steps");
 
-    // Short of the next kind's cost, it waits for it rather than take another.
+    // Short of the next step's cost, it waits for it rather than take another.
     let mut world = a_match(1, false);
-    let next = plan[world.ai.side(Team::Red).next];
+    let Step::Recruit(next) = plan[world.ai.side(Team::Red).next] else { panic!("the plan starts with a recruit") };
     world.economy.money[Team::Red.index()] = world.tuning.squads.of(next).cost - 1;
     world.economy.money[Team::Blue.index()] = 0;
     let events = steps(&mut world, Input::NONE, 31);
     assert!(!events.iter().any(|event| matches!(event, Event::Recruited { team: Team::Red, .. })), "{events:?}");
     assert_eq!(world.ai.side(Team::Red).next, 0);
+}
+
+#[test]
+fn red_builds_what_a_kind_of_its_plan_needs_then_recruits_it() {
+    let mut world = a_match(1, false);
+    world.tuning.ai.plan = vec![Step::Recruit(Kind::Gatling)];
+    world.economy.money[Team::Red.index()] = 2000;
+    let mut built = Vec::new();
+    let mut recruited = None;
+    for _ in 0..3000 {
+        for event in common::step(&mut world, Input::NONE) {
+            match event {
+                Event::BuildStarted { team: Team::Red, kind, .. } => built.push(kind),
+                Event::Recruited { team: Team::Red, kind, .. } => recruited = recruited.or(Some(kind)),
+                _ => {}
+            }
+        }
+        if recruited.is_some() {
+            break;
+        }
+    }
+    built.sort();
+    assert_eq!(built, [buildings::Kind::Gunsmith, buildings::Kind::Livery]);
+    assert_eq!(recruited, Some(Kind::Gatling));
 }
 
 #[test]
@@ -242,4 +270,24 @@ fn red_sets_stances_by_job_and_a_squad_short_of_men_mends_by_its_fort() {
     to_red_thought(&mut world);
     to_red_thought(&mut world);
     assert!(!world.squad(id).unwrap().orders.is_empty(), "whole, it goes out again");
+}
+
+#[test]
+fn an_attacker_by_an_enemy_building_with_no_squad_near_burns_it() {
+    let mut world = common::world("base");
+    world.squads.clear();
+    let gunsmith = buildings::of(&world.terrain, Team::Blue, buildings::Kind::Gunsmith).unwrap().clone();
+    let at = world.terrain.nearest_open(gunsmith.pos + vec2(0.0, -60.0));
+    let red = world.spawn(Team::Red, Kind::Rifleman, at);
+    let side = &mut world.ai.sides[Team::Red.index()];
+    side.on = true;
+    side.duties = vec![ai::Duty { squad: red, job: Job::Attack }];
+    let mut events = Vec::new();
+    ai::think(&mut world, Team::Red, &mut events);
+    assert_eq!(world.squad(red).unwrap().orders, [Order::Raze { building: gunsmith.id }]);
+    // With the gunsmith burnt, it goes on to the fort.
+    world.terrain.buildings.iter_mut().find(|b| b.id == gunsmith.id).unwrap().stage = buildings::Stage::Ruin;
+    world.terrain.buildings.iter_mut().find(|b| b.id == gunsmith.id).unwrap().hp = 0.0;
+    ai::think(&mut world, Team::Red, &mut events);
+    assert_eq!(world.squad(red).unwrap().orders, [Order::Siege { fort: Team::Blue }]);
 }
