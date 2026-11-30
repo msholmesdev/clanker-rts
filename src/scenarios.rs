@@ -179,7 +179,8 @@ pub fn build(world: &mut World, name: &str) {
                 claim.held = held;
             }
             buildings::raise_upgrade(&mut world.terrain, red, Team::Red, buildings::Kind::Hotel, &bt);
-            if let Some(lot) = world.terrain.buildings.iter_mut().find(|b| b.claim == Some(red)) {
+            let lot = buildings::lot_of(&world.terrain, red, Team::Red).map(|b| b.id);
+            if let Some(lot) = world.terrain.buildings.iter_mut().find(|b| Some(b.id) == lot) {
                 lot.stage = Stage::Rising { left: bt.build_steps / 2 };
                 lot.hp = bt.hp / 2.0;
             }

@@ -4,7 +4,7 @@ mod common;
 
 use common::{ids, run_until};
 use engine::prelude::*;
-use rts::squads::{Order, Team, slot};
+use rts::squads::{APART, Kind, Order, Team, slot};
 
 #[test]
 fn a_squad_walks_round_a_wall_of_rock_through_its_gap() {
@@ -170,4 +170,53 @@ fn trees_and_saguaros_are_solid_and_squads_walk_round_them() {
         .expect("a plant in the open");
     let (path, there) = walk(plant + vec2(-24.0, 0.0), plant + vec2(24.0, 0.0));
     assert!(there && path.len() >= 2, "round the plant: {path:?}");
+}
+
+/// Open ground in the skirmish, as `stances.rs`'s duels use.
+const OPEN: Vec2 = vec2(568.0, 728.0);
+
+#[test]
+fn squads_sent_to_one_spot_at_different_times_stand_apart() {
+    let mut world = common::world("skirmish");
+    world.squads.clear();
+    let a = world.spawn(Team::Blue, Kind::Pistolero, OPEN + vec2(-80.0, -30.0));
+    let b = world.spawn(Team::Blue, Kind::Pistolero, OPEN + vec2(-80.0, 30.0));
+    world.controls[0].selected = vec![a];
+    common::right_at(&mut world, OPEN, false);
+    run_until(&mut world, 600, |w| w.squad(a).unwrap().orders.is_empty());
+    assert!(world.squad(a).unwrap().pos.distance(OPEN) < 1.0);
+    // The second is sent to a free spot by it, not on the first.
+    world.controls[0].selected = vec![b];
+    common::right_at(&mut world, OPEN, false);
+    let Order::Move { to } = world.squad(b).unwrap().orders[0] else { panic!("a move") };
+    assert!(to.distance(world.squad(a).unwrap().pos) >= rts::control::TAKEN, "sent to {to:?}");
+    assert!(to.distance(OPEN) < 30.0, "but by it: {to:?}");
+    run_until(&mut world, 600, |w| w.squad(b).unwrap().orders.is_empty());
+    let (pa, pb) = (world.squad(a).unwrap().pos, world.squad(b).unwrap().pos);
+    assert!(pa.distance(pb) >= rts::control::TAKEN, "{pa:?} and {pb:?}");
+}
+
+#[test]
+fn squads_of_a_side_standing_on_one_spot_step_apart_and_hold_there() {
+    let mut world = common::world("skirmish");
+    world.squads.clear();
+    let ids: Vec<u32> = (0..3).map(|i| world.spawn(Team::Blue, Kind::Pistolero, OPEN + vec2(i as f32, 0.0))).collect();
+    // A red squad on the spot does not push them, nor they it.
+    world.tuning.squads.pistolero.range = 0.0;
+    let red = world.spawn(Team::Red, Kind::Pistolero, OPEN + vec2(0.0, 1.0));
+    run_until(&mut world, 240, |_| false);
+    for (i, a) in ids.iter().enumerate() {
+        let pa = world.squad(*a).unwrap().pos;
+        assert!(pa.distance(OPEN) < 3.0 * APART, "{a} wandered to {pa:?}");
+        for b in &ids[i + 1..] {
+            let pb = world.squad(*b).unwrap().pos;
+            assert!(pa.distance(pb) >= APART - 0.5, "{a} at {pa:?} and {b} at {pb:?}");
+        }
+    }
+    assert!(world.squad(red).unwrap().pos.distance(OPEN + vec2(0.0, 1.0)) < 0.01);
+    // Apart, they stay: their posts moved with them.
+    let before: Vec<Vec2> = ids.iter().map(|id| world.squad(*id).unwrap().pos).collect();
+    run_until(&mut world, 120, |_| false);
+    let after: Vec<Vec2> = ids.iter().map(|id| world.squad(*id).unwrap().pos).collect();
+    assert_eq!(before, after);
 }

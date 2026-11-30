@@ -173,6 +173,31 @@ pub fn spread(p: Vec2, n: usize, team: Team, terrain: &Terrain) -> Vec<Vec2> {
         .collect()
 }
 
+/// Closer than this, two squads' spots are one.
+pub const TAKEN: f32 = 12.0;
+
+/// Whether a squad of `team`, but those in `but`, stands within `TAKEN` of `p`,
+/// holds its post there or is walking there.
+pub fn taken(squads: &[Squad], team: Team, p: Vec2, but: &[u32]) -> bool {
+    squads.iter().filter(|squad| squad.team == team && !but.contains(&squad.id)).any(|squad| {
+        squad.pos.distance(p) < TAKEN
+            || squad.post.is_some_and(|post| post.distance(p) < TAKEN)
+            || squad.orders.iter().any(|order| matches!(order, Order::Move { to } if to.distance(p) < TAKEN))
+    })
+}
+
+/// `n` spots about `p` for squads of `team`, `spread`'s in their order, but
+/// those another squad of its side (not of `but`) stands on, holds or is
+/// walking to: so squads sent to one spot at different times do not stand on
+/// each other. When too few are free, the nearest taken ones make up the rest.
+pub fn free_spread(p: Vec2, n: usize, team: Team, terrain: &Terrain, squads: &[Squad], but: &[u32]) -> Vec<Vec2> {
+    let spots = spread(p, n + 2 * 9, team, terrain);
+    let mut free: Vec<Vec2> = spots.iter().copied().filter(|spot| !taken(squads, team, *spot, but)).take(n).collect();
+    let short = n - free.len();
+    free.extend(spots.iter().copied().take(short));
+    free
+}
+
 /// A seat's input of a step made into selection, orders and the camera. A
 /// panel button pressed is returned, for the world to do: `buttons` are the
 /// seat's panel's, `radius` a claim's ring's. The input is pressed against
@@ -371,7 +396,8 @@ fn order(
             }
         }
         (None, None, None) => {
-            let spots = spread(at, chosen.len(), control.team, terrain);
+            let ids: Vec<u32> = chosen.iter().map(|&i| squads[i].id).collect();
+            let spots = free_spread(at, chosen.len(), control.team, terrain, squads, &ids);
             for (&i, to) in chosen.iter().zip(spots) {
                 squads[i].order(Order::Move { to }, queue);
             }
@@ -457,7 +483,7 @@ pub fn prune(control: &mut Control, squads: &[Squad]) {
 /// The mark round the side's fort and its lots when it is selected, or round
 /// the shop selected.
 pub fn draw_fort_mark(d: &mut DrawList, control: &Control, terrain: &Terrain) {
-    let mark = Color::hex(0xe8f070);
+    let mark = Color::hex(0xfff0a0);
     if let Some(shop) = control.shop.and_then(|kind| buildings::of(terrain, control.team, kind)) {
         let r = shop.rect();
         d.rect_outline(Rect::new(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0), mark).tag("shop_mark", shop.id);
@@ -470,7 +496,7 @@ pub fn draw_fort_mark(d: &mut DrawList, control: &Control, terrain: &Terrain) {
     d.rect_outline(Rect::new(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0), mark).tag("fort_mark", 0);
     for building in terrain.buildings.iter().filter(|b| b.claim.is_none() && b.team == control.team) {
         let r = building.rect();
-        d.rect_outline(Rect::new(r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 2.0), Color::rgba(232, 240, 112, 120))
+        d.rect_outline(Rect::new(r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 2.0), Color::hex(0xfff0a0))
             .tag("fort_mark", building.id);
     }
 }
@@ -478,16 +504,16 @@ pub fn draw_fort_mark(d: &mut DrawList, control: &Control, terrain: &Terrain) {
 /// The mark round the claim selected: its ring drawn whole and its lot outlined.
 pub fn draw_claim_mark(d: &mut DrawList, control: &Control, terrain: &Terrain, radius: f32) {
     let Some(claim) = control.claim.and_then(|id| terrain.claims.iter().find(|claim| claim.id == id)) else { return };
-    let mark = Color::hex(0xe8f070);
+    let mark = Color::hex(0xfff0a0);
     for k in 0..32 {
         let a = k as f32 * std::f32::consts::TAU / 32.0;
         let (sin, cos) = trig::sin_cos(a);
         let p = claim.pos + vec2(cos * (radius + 2.0), sin * (radius + 2.0) * 0.75);
         d.rect(Rect::new(p.x.floor(), p.y.floor(), 1.0, 1.0), mark).tag("claim_mark", claim.id);
     }
-    if let Some(lot) = terrain.buildings.iter().find(|b| b.claim == Some(claim.id)) {
+    if let Some(lot) = buildings::lot_of(terrain, claim.id, control.team) {
         let r = lot.rect();
-        d.rect_outline(Rect::new(r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 2.0), Color::rgba(232, 240, 112, 120))
+        d.rect_outline(Rect::new(r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 2.0), Color::hex(0xfff0a0))
             .tag("claim_mark", lot.id);
     }
 }
@@ -507,15 +533,16 @@ pub fn draw_world(d: &mut DrawList, control: &Control, tick: u32, blast_radius: 
             (end.x - start.x).abs().floor() + 1.0,
             (end.y - start.y).abs().floor() + 1.0,
         );
+        // An outline of the palette's gold_light, as the selection marks: a
+        // see-through fill would tint the ground off the palette.
         if rect.w >= CLICK || rect.h >= CLICK {
-            d.rect(rect, Color::rgba(232, 240, 112, 40)).tag("hud", 1);
-            d.rect_outline(rect, Color::hex(0xe8f070)).tag("hud", 1);
+            d.rect_outline(rect, Color::hex(0xfff0a0)).tag("hud", 1);
         }
     }
     if let Some(marker) = &control.marker {
         let left = marker.until.saturating_sub(tick);
         let r = 2.0 + (left / 6) as f32;
-        let color = if marker.attack { Color::hex(0xd03828) } else { Color::hex(0xe8f070) };
+        let color = if marker.attack { Color::hex(0xd03828) } else { Color::hex(0xfff0a0) };
         let p = vec2(marker.pos.x.floor(), marker.pos.y.floor());
         d.rect(Rect::new(p.x - r, p.y, 2.0 * r + 1.0, 1.0), color).tag("hud", 2);
         d.rect(Rect::new(p.x, p.y - r * 0.75, 1.0, 1.5 * r + 1.0), color).tag("hud", 2);

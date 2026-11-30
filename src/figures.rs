@@ -28,7 +28,7 @@ pub fn frame(man: &Man) -> u32 {
     }
 }
 
-const SELECTED: Color = Color::hex(0xe8f070);
+const SELECTED: Color = Color::hex(0xfff0a0);
 
 /// The men and wagons, lowest on the screen last, with marks under the
 /// selected ones and a bar of the men left, or the wagon's hit points, over a
@@ -107,7 +107,7 @@ pub fn draw(d: &mut DrawList, squads: &[Squad], selected: &[u32], tuning: &Squad
     for squad in squads {
         let mut from = squad.pos;
         for p in &squad.path {
-            debug.line(from, *p, Color::hex(0xe8f070));
+            debug.line(from, *p, Color::hex(0xfff0a0));
             from = *p;
         }
     }

@@ -17,8 +17,14 @@ fn assets() -> &'static Assets {
 fn off_palette(start: &str, frames: u32) -> Vec<(Color, (u32, u32))> {
     let mut world = common::world(start);
     common::steps(&mut world, Input::NONE, frames);
+    off_palette_of(&world)
+}
+
+/// Every pixel of the canvas `world` draws now that is not a color of
+/// palette.txt, with one place it is.
+fn off_palette_of(world: &World) -> Vec<(Color, (u32, u32))> {
     let palette: Vec<Color> = assets().palette().swatches().iter().map(|s| s.color).collect();
-    let frame = render(&world, Overlay::Off);
+    let frame = render(world, Overlay::Off);
     let mut off: Vec<(Color, (u32, u32))> = Vec::new();
     for y in 0..frame.height() {
         for x in 0..frame.width() {
@@ -37,6 +43,25 @@ fn a_match_draws_only_the_palette_s_colors() {
     // panel are all keys of the palette: nothing is multiplied or see-through
     // before a shot is fired.
     let off = off_palette("match", 25);
+    assert!(off.is_empty(), "{} colors off the palette, such as {:?}", off.len(), &off[..off.len().min(4)]);
+}
+
+#[test]
+fn a_box_dragged_over_squads_on_the_move_keeps_to_the_palette() {
+    // The box, the marks of the selected squads, and their marker on the
+    // minimap are the palette's gold_light; the box has no see-through fill.
+    let mut world = common::world("match");
+    let blue: Vec<u32> = common::ids(&world, rts::squads::Team::Blue);
+    world.controls[0].selected = blue.clone();
+    common::right_click(&mut world, (300, 60), false);
+    common::steps(&mut world, Input::NONE, 20);
+    let mut held = common::at((100, 60));
+    held.mouse_left = true;
+    common::step(&mut world, held);
+    held.pointer = Some((380, 200));
+    common::steps(&mut world, held, 5);
+    assert!(world.controls[0].drag.is_some() && world.squads.iter().any(|squad| squad.moving));
+    let off = off_palette_of(&world);
     assert!(off.is_empty(), "{} colors off the palette, such as {:?}", off.len(), &off[..off.len().min(4)]);
 }
 
@@ -192,3 +217,4 @@ fn a_man_s_shadow_darkens_whatever_ground_he_stands_on_one_step_of_its_ramp() {
     assert!(overlapped > 0, "no two shadows overlapped");
     assert!(grounds.len() >= 3, "the shadows fell on only {grounds:?}");
 }
+

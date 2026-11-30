@@ -1,6 +1,6 @@
 //! Stances: what a squad does on its own once its orders are done. A squad
 //! with orders follows them whatever its stance. Without, it holds (fires at
-//! what is in range and never moves), fights (goes for whoever shot at it, or
+//! what is in range, and steps up only to answer a shooter it cannot reach), fights (goes for whoever shot at it, or
 //! an enemy that comes near, up to `leash` from its post, then walks back) or
 //! retreats (shot at, it walks back to its fort, where it gets its men back).
 
@@ -13,7 +13,9 @@ use crate::terrain::{Fort, Terrain};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stance {
-    /// Fires at what is in range and never moves on its own.
+    /// Fires at what is in range and does not chase. Shot at from beyond its
+    /// range, it steps up until it can answer, no further than `leash` from
+    /// the spot it held, and goes back to that spot once its attacker is gone.
     #[default]
     Hold,
     /// Shot at, or an enemy near, it goes for the enemy, up to `leash` from
@@ -53,17 +55,25 @@ pub const SIGHT: f32 = 1.25;
 /// reach where men come back (`forts.reach`, 48).
 pub const HOME: f32 = 36.0;
 
-/// A squad as the others see it: its id, side, middle and men.
+/// A squad as the others see it: its id, side, middle and men, and whether
+/// it has orders.
 pub struct Seen {
     pub id: u32,
     pub team: Team,
     pub pos: Vec2,
     pub men: Vec<Vec2>,
+    pub busy: bool,
 }
 
 impl Seen {
     pub fn of(squad: &Squad) -> Seen {
-        Seen { id: squad.id, team: squad.team, pos: squad.pos, men: squad.men.iter().map(|man| man.pos).collect() }
+        Seen {
+            id: squad.id,
+            team: squad.team,
+            pos: squad.pos,
+            men: squad.men.iter().map(|man| man.pos).collect(),
+            busy: !squad.orders.is_empty(),
+        }
     }
 
     /// Its man nearest `p`, and how far.
@@ -90,7 +100,7 @@ pub enum Idle {
 pub fn idle(squad: &mut Squad, seen: &[Seen], terrain: &Terrain, tuning: &SquadsTuning) -> Idle {
     let post = *squad.post.get_or_insert(squad.pos);
     match squad.stance {
-        Stance::Hold => Idle::Stand,
+        Stance::Hold => answer(squad, seen, tuning, post),
         Stance::Retreat => {
             let Some(fort) = terrain.forts.iter().find(|fort| fort.team == squad.team && fort.hp > 0.0) else {
                 squad.falling_back = false;
@@ -137,6 +147,32 @@ pub fn idle(squad: &mut Squad, seen: &[Seen], terrain: &Terrain, tuning: &Squads
             walk_to(squad, post, true)
         }
     }
+}
+
+/// A holding squad's step: shot at from beyond its range by a squad within
+/// the leash of its post, it walks in until it can answer, then stands and
+/// fires; with no such attacker it walks back to its post.
+fn answer(squad: &mut Squad, seen: &[Seen], tuning: &SquadsTuning, post: Vec2) -> Idle {
+    let kt = tuning.of(squad.kind);
+    let foe = squad.attacker.and_then(|id| seen.iter().find(|o| o.id == id && o.team != squad.team && !o.men.is_empty()));
+    // A squad that cannot fire has nothing to answer with.
+    if let Some(foe) = foe.filter(|_| kt.range > 0.0) {
+        if foe.nearest(post).1 <= tuning.leash + kt.range {
+            let closest = foe.nearest(squad.pos).1;
+            // Out of reach it sets off; once going, it walks well into range.
+            let going = !squad.path.is_empty() && squad.path_goal.is_some_and(|goal| goal.distance(post) > 1.0);
+            if closest > kt.range || going && closest > kt.range * 0.85 {
+                return walk_to(squad, foe.pos, false);
+            }
+            squad.path.clear();
+            squad.path_goal = None;
+            return Idle::Stand;
+        }
+        // Past the leash: it lets the foe go.
+        squad.attacker = None;
+        squad.alarm = 0;
+    }
+    walk_to(squad, post, true)
 }
 
 /// Where a retreating squad stands by its fort: out of the gate, on open ground.

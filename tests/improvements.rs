@@ -158,6 +158,8 @@ fn big_charges_are_thrown_and_a_long_throw_reaches_farther() {
         squad.pos = at;
         squad.men.iter_mut().for_each(|man| man.pos = at);
         squad.orders.clear();
+        // Red holds its fire, so blue, holding, does not step up to answer it.
+        world.squads.iter_mut().filter(|s| s.team == Team::Red).flat_map(|s| s.men.iter_mut()).for_each(|man| man.reload = 10_000);
         let events = steps(&mut world, Input::NONE, 60);
         events.iter().any(|e| matches!(e, Event::Thrown { squad } if *squad == blue))
     };
@@ -320,4 +322,25 @@ fn buying_an_upgrade_passes_the_determinism_restore_and_per_step_checks() {
     assert!(improvements::has(&end.terrain, Team::Blue, Improvement::IronPlate));
     assert!(improvements::has(&end.terrain, Team::Blue, Improvement::Repeaters));
     assert_eq!(end.controls[0].shop, Some(Kind::Livery));
+}
+
+#[test]
+fn an_upgrade_bought_and_come_is_heard_by_its_side_and_marked_on_its_shop() {
+    let bought = Event::Bought { team: Team::Blue, improvement: Improvement::Repeaters };
+    let come = Event::Improved { team: Team::Blue, improvement: Improvement::Repeaters };
+    assert_eq!((World::sound_seat(&bought, 0), World::sound_seat(&bought, 1)), (Some("till"), None));
+    assert_eq!((World::sound_seat(&come, 0), World::sound_seat(&come, 1)), (Some("delivered"), None));
+    // In the shops start blue's upgrades are coming and red's have come: a
+    // mark over each shop an upgrade, an outline while it comes.
+    let world = common::world("shops");
+    let mut list = DrawList::new();
+    world.draw_seat(1, &mut list);
+    let marks = |team: Team, list: &DrawList| {
+        let shops: Vec<u32> = world.terrain.buildings.iter().filter(|b| b.team == team && !b.bought.is_empty()).map(|b| b.id).collect();
+        list.commands().iter().filter(|c| c.tag.is_some_and(|t| t.kind == "bought" && shops.contains(&t.id))).count()
+    };
+    let red: usize = world.terrain.buildings.iter().filter(|b| b.team == Team::Red).map(|b| b.bought.len()).sum();
+    assert!(red > 0);
+    // Two commands a mark: its frame, and its fill or outline.
+    assert_eq!(marks(Team::Red, &list), red * 2);
 }

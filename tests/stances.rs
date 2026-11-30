@@ -26,19 +26,48 @@ fn duel(a: Kind, stance: Stance, b: Kind, off: f32) -> (World, u32, u32) {
 }
 
 #[test]
-fn a_holding_squad_shot_from_beyond_its_range_stands_and_knows_who() {
+fn a_holding_squad_shot_from_beyond_its_range_steps_up_to_answer_then_goes_back() {
     // Riflemen out-range pistoleros: 110 against 50.
     let (mut world, blue, red) = duel(Kind::Pistolero, Stance::Hold, Kind::Rifleman, 100.0);
-    let events = common::steps(&mut world, Input::NONE, 300);
-    let squad = world.squad(blue).unwrap();
-    assert!(squad.pos.distance(OPEN) < 0.5, "it moved to {:?}", squad.pos);
-    assert!(squad.alarm > 0 && squad.attacker == Some(red), "alarm {} by {:?}", squad.alarm, squad.attacker);
-    assert!(!events.iter().any(|event| matches!(event, Event::Shot { squad, .. } if *squad == blue)));
-    let alerts: Vec<&Event> = events.iter().filter(|event| matches!(event, Event::UnderFire { .. })).collect();
+    let leash = world.tuning.squads.leash + world.tuning.squads.pistolero.range;
+    let mut events = Vec::new();
+    let mut fired = false;
+    for _ in 0..900 {
+        let step = common::step(&mut world, Input::NONE);
+        fired |= step.iter().any(|event| matches!(event, Event::Shot { squad, .. } if *squad == blue));
+        events.extend(step);
+        let Some(squad) = world.squad(blue) else { break };
+        assert!(squad.pos.distance(OPEN) <= leash, "past its leash at {:?}", squad.pos);
+        assert!(squad.alarm == 0 || squad.attacker == Some(red) || world.squad(red).is_none());
+        if fired {
+            break;
+        }
+    }
+    assert!(fired, "the pistoleros never answered");
+    let alerts: Vec<&Event> =
+        events.iter().filter(|event| matches!(event, Event::UnderFire { team: Team::Blue, .. })).collect();
     assert!(
-        matches!(alerts.as_slice(), [Event::UnderFire { squad, team: Team::Blue, .. }] if *squad == blue),
+        matches!(alerts.as_slice(), [Event::UnderFire { squad, .. }] if *squad == blue),
         "one alert while the fire goes on: {alerts:?}"
     );
+    // The riflemen gone, it walks back to the spot it held.
+    world.squads.retain(|squad| squad.id != red);
+    common::steps(&mut world, Input::NONE, 600);
+    let squad = world.squad(blue).unwrap();
+    assert!(squad.pos.distance(OPEN) < 2.0, "back at {:?}, not {OPEN:?}", squad.pos);
+    assert!(squad.orders.is_empty());
+}
+
+#[test]
+fn a_holding_squad_lets_a_shooter_past_its_leash_be() {
+    // Far off, out of its leash, it stands and knows who.
+    let mut world = duel(Kind::Pistolero, Stance::Hold, Kind::Rifleman, 100.0).0;
+    world.tuning.squads.leash = 10.0;
+    let blue = common::ids(&world, Team::Blue)[0];
+    let events = common::steps(&mut world, Input::NONE, 200);
+    let squad = world.squad(blue).unwrap();
+    assert!(squad.pos.distance(OPEN) < 0.5, "it moved to {:?}", squad.pos);
+    assert!(events.iter().any(|e| matches!(e, Event::UnderFire { squad, .. } if *squad == blue)));
 }
 
 #[test]
@@ -115,18 +144,20 @@ fn a_gun_wagon_that_fights_keeps_off_the_pistoleros_that_shoot_it() {
 
 #[test]
 fn a_side_is_told_of_fire_at_most_every_alert_every_steps_with_a_ping_and_a_sound() {
-    let (mut world, a, _) = duel(Kind::Pistolero, Stance::Hold, Kind::Rifleman, 100.0);
+    // Riflemen against riflemen, in range: none walks.
+    let (mut world, a, _) = duel(Kind::Rifleman, Stance::Hold, Kind::Rifleman, 100.0);
     let every = world.tuning.squads.alert_every;
     let b_at = world.terrain.nearest_open(OPEN + vec2(0.0, -140.0));
-    let b = world.spawn(Team::Blue, Kind::Pistolero, b_at);
+    let b = world.spawn(Team::Blue, Kind::Rifleman, b_at);
     let mut alerts = Vec::new();
     for _ in 0..(every + 200) {
         if world.clock == 100 {
             world.spawn(Team::Red, Kind::Rifleman, b_at + vec2(100.0, 0.0));
         }
         for event in common::step(&mut world, Input::NONE) {
-            if let Event::UnderFire { squad, team, .. } = event {
-                alerts.push((world.clock, squad, team));
+            // Red's own alerts, as it is answered, are red's to hear.
+            if let Event::UnderFire { squad, team: Team::Blue, .. } = event {
+                alerts.push((world.clock, squad, Team::Blue));
             }
         }
     }
@@ -137,9 +168,9 @@ fn a_side_is_told_of_fire_at_most_every_alert_every_steps_with_a_ping_and_a_soun
     }
     assert!(alerts.iter().all(|(_, _, team)| *team == Team::Blue));
 
-    let mut world = duel(Kind::Pistolero, Stance::Hold, Kind::Rifleman, 100.0).0;
+    let mut world = duel(Kind::Rifleman, Stance::Hold, Kind::Rifleman, 100.0).0;
     common::run_until(&mut world, 300, |w| !w.combat.pings.is_empty());
-    let ping = &world.combat.pings[0];
+    let ping = world.combat.pings.iter().find(|ping| ping.team == Team::Blue).expect("blue's ping");
     assert!(ping.team == Team::Blue && ping.pos.distance(OPEN) < 1.0, "{ping:?}");
     assert_eq!(World::sound(&Event::UnderFire { squad: 0, team: Team::Blue, x: 0, y: 0 }), Some("ricochet"));
     assert_eq!(World::sound(&Event::UnderFire { squad: 0, team: Team::Red, x: 0, y: 0 }), None);

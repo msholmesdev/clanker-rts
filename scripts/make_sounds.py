@@ -29,6 +29,9 @@ ENERGY = {
     "loss": -18.0,
     "ricochet": -30.0,
     "hammer": -29.0,
+    "collapse": -24.0,
+    "till": -29.0,
+    "delivered": -29.0,
 }
 
 
@@ -222,6 +225,40 @@ def make(name, rng):
             ring = bell(0.25, 2400 * tone, [(1.0, 0.25, 0.05), (2.3, 0.1, 0.03)])
             mix(out, mix(mix(knock, wood, 0, 0.8), ring, 0, 0.4), at, gain)
         return echo(out, [(0.16, 0.15, 1500)])
+    if name == "collapse":
+        # A building burnt through: the crackle of the fire, then its beams
+        # giving way, a heavy crash of timber and what falls after it.
+        out = silence(1.6)
+        for _ in range(60):
+            at = rng.random() * 1.4
+            pop = env_exp(biquad(noise(0.015, rng), "band", rng.uniform(1800, 5000), 2.0), 0.003)
+            mix(out, pop, at, rng.uniform(0.1, 0.35))
+        rumble = env_exp(biquad(noise(1.6, rng), "low", 500), 0.6, 0.02)
+        mix(out, rumble, 0.0, 0.25)
+        crash = mix(thump(0.9, 110, 45, 0.22), env_exp(biquad(noise(0.9, rng), "low", lambda t: 1400 * math.exp(-t / 0.1) + 200), 0.18, 0.004), 0, 0.9)
+        mix(out, crash, 0.25, 1.0)
+        for _ in range(12):
+            at = 0.4 + rng.random() * 0.7
+            knock = mix(env_exp(biquad(noise(0.08, rng), "band", rng.uniform(500, 1100), 2.5), 0.02), thump(0.1, 220, 150, 0.03), 0, 0.6)
+            mix(out, knock, at, rng.uniform(0.15, 0.4))
+        return echo(out, [(0.3, 0.2, 600)])
+    if name == "till":
+        # The till: its drawer's bell, and coins on the counter. An upgrade bought.
+        out = bell(0.7, 2093, [(1.0, 1.0, 0.25), (2.4, 0.35, 0.1), (4.1, 0.15, 0.05)])
+        out = mix(silence(0.05), out, 0.05)
+        for i in range(5):
+            at = 0.2 + i * 0.045 + rng.random() * 0.02
+            coin = bell(0.12, rng.uniform(3800, 5200), [(1.0, 1.0, 0.03), (1.48, 0.5, 0.02)])
+            mix(out, coin, at, 0.35 * (0.8 ** i))
+        return out
+    if name == "delivered":
+        # A crate set down on the boards and a hand bell rung twice: an upgrade come.
+        crate = mix(thump(0.2, 180, 110, 0.05), env_exp(biquad(noise(0.1, rng), "band", 700, 2.0), 0.02), 0, 0.7)
+        hand = [(1.0, 1.0, 0.18), (2.0, 0.3, 0.1), (2.9, 0.2, 0.06)]
+        out = mix(silence(0.8), crate, 0.0, 0.9)
+        mix(out, bell(0.45, 1568, hand), 0.16, 0.6)
+        mix(out, bell(0.45, 1568, hand), 0.34, 0.5)
+        return out
     raise ValueError(name)
 
 

@@ -8,7 +8,7 @@ use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::buildings::{self, Building, Stage};
-use crate::control::spread;
+use crate::control::free_spread;
 use crate::squads::{Kind, Man, Order, Squad, SquadsTuning, Team};
 use crate::terrain::{self, Claim, ClaimKind, Terrain};
 use crate::{Event, Tuning, World};
@@ -29,6 +29,9 @@ pub struct EconomyTuning {
     pub claim_radius: f32,
     /// Steps a side stands on a claim alone to take it.
     pub take_steps: u32,
+    /// Steps a recruit trains at the gate or a hotel before it comes out, for
+    /// each 100 of its kind's cost.
+    pub train_steps: u32,
 }
 
 impl EconomyTuning {
@@ -60,11 +63,30 @@ pub struct FortsTuning {
 pub struct Economy {
     /// Each side's money, by `Team::index`.
     pub money: [u32; 2],
+    /// The recruits paid for and not yet out, in the order they were paid
+    /// for; the first of each door trains, the rest wait.
+    #[serde(default)]
+    pub training: Vec<Training>,
 }
+
+/// A squad paid for, training at its side's gate or a hotel of its.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Training {
+    pub team: Team,
+    pub kind: Kind,
+    /// The claim whose hotel it comes out of, or none for the fort's gate.
+    pub hotel: Option<u32>,
+    /// Steps to go, of `steps`.
+    pub left: u32,
+    pub steps: u32,
+}
+
+/// Recruits a door holds at once, the one training and those waiting.
+pub const QUEUE: usize = 5;
 
 impl Economy {
     pub fn new(tuning: &EconomyTuning) -> Economy {
-        Economy { money: [tuning.start_money; 2] }
+        Economy { money: [tuning.start_money; 2], training: Vec::new() }
     }
 
     pub fn money(&self, team: Team) -> u32 {
@@ -97,7 +119,7 @@ pub fn man_cost(tuning: &SquadsTuning, share: f32, kind: Kind) -> u32 {
 }
 
 /// The claims taken, their upgrades burnt with them, the pay, and the men back
-/// by the forts.
+/// by the forts and the hotels.
 pub fn step(
     economy: &mut Economy,
     squads: &mut [Squad],
@@ -166,10 +188,18 @@ pub fn step(
     for squad in squads.iter_mut() {
         let full = tuning.squads.of(squad.kind).men as usize;
         let fort = terrain.fort(squad.team);
-        if squad.men.len() >= full || fort.hp <= 0.0 || fort.distance_to(squad.pos) > ft.reach {
+        // Where a man comes from: the fort's gate, or the door of a hotel of
+        // its side by it.
+        let door = if fort.distance_to(squad.pos) <= ft.reach {
+            Some(fort.gate())
+        } else {
+            hotel_by(terrain, squad.team, squad.pos, ft.reach)
+                .map(|hotel| buildings::hotel_door(terrain, hotel, tuning.squads.spacing).0)
+        };
+        let Some(door) = door.filter(|_| squad.men.len() < full && fort.hp > 0.0) else {
             squad.mend = 0;
             continue;
-        }
+        };
         let every = buildings::mend_every(terrain, squad.team, tuning);
         squad.mend = (squad.mend + 1).min(every);
         let cost = man_cost(&tuning.squads, ft.man_share, squad.kind);
@@ -177,30 +207,85 @@ pub fn step(
         if squad.mend >= every && *money >= cost {
             *money -= cost;
             squad.mend = 0;
-            // He comes out of the gate and walks to his place.
+            // He comes out of the gate or the hotel and walks to his place.
             let kt = tuning.squads.of(squad.kind);
-            squad.men.push(Man::new(fort.gate(), kt.hp, squad.team));
+            squad.men.push(Man::new(door, kt.hp, squad.team));
             events.push(Event::Reinforced { squad: squad.id, team: squad.team });
         }
     }
 }
 
-/// A squad of `kind` recruited by `team` at its fort's gate, if it has the
-/// buildings the kind needs and the money, less with a saloon. Its id.
-pub fn recruit(world: &mut World, team: Team, kind: Kind, events: &mut Vec<Event>) -> Option<u32> {
+/// A hotel of `team` standing within `reach` of `p`.
+pub fn hotel_by(terrain: &Terrain, team: Team, p: Vec2, reach: f32) -> Option<&Building> {
+    terrain.claims.iter().filter_map(|claim| buildings::hotel(terrain, team, claim.id)).find(|hotel| hotel.distance_to(p) <= reach)
+}
+
+/// A squad of `kind` paid for by `team` at its fort's gate, if it has the
+/// buildings the kind needs, the money, less with a saloon, and room at the
+/// gate. Whether it was.
+pub fn recruit(world: &mut World, team: Team, kind: Kind, events: &mut Vec<Event>) -> bool {
     recruit_at(world, team, kind, None, events)
 }
 
-/// A squad of `kind` recruited by `team`, as `recruit`, but out of the hotel
-/// of its on the claim `hotel` when that stands: it comes out of the gate or
-/// the hotel's door and walks a little way out to a free spot. Its id.
-pub fn recruit_at(world: &mut World, team: Team, kind: Kind, hotel: Option<u32>, events: &mut Vec<Event>) -> Option<u32> {
+/// The recruits of `team` at a door: its gate, or the hotel on claim `hotel`.
+pub fn queued(economy: &Economy, team: Team, hotel: Option<u32>) -> usize {
+    economy.training.iter().filter(|t| t.team == team && t.hotel == hotel).count()
+}
+
+/// A squad of `kind` paid for by `team`, as `recruit`, but at the hotel of its
+/// on the claim `hotel` when that stands. It trains there, after those before
+/// it, for `buildings::train_steps`, then comes out (`train`). Whether it was.
+pub fn recruit_at(world: &mut World, team: Team, kind: Kind, hotel: Option<u32>, events: &mut Vec<Event>) -> bool {
     let cost = buildings::recruit_cost(world, team, kind);
     let fort = world.terrain.fort(team);
     let locked = !buildings::unlocked(&world.terrain, team, kind);
-    if fort.hp <= 0.0 || locked || world.economy.money(team) < cost {
-        return None;
+    let hotel = hotel.filter(|claim| buildings::hotel(&world.terrain, team, *claim).is_some());
+    let full = queued(&world.economy, team, hotel) >= QUEUE;
+    if fort.hp <= 0.0 || locked || full || world.economy.money(team) < cost {
+        return false;
     }
+    world.economy.money[team.index()] -= cost;
+    let steps = buildings::train_steps(world, team, kind);
+    world.economy.training.push(Training { team, kind, hotel, left: steps, steps });
+    events.push(Event::Enlisted { team, kind });
+    true
+}
+
+/// The recruits training: the first at each door trains a step, and comes out
+/// when done. Those of a hotel that no longer stands go to the gate.
+pub fn train(world: &mut World, events: &mut Vec<Event>) {
+    for i in 0..world.economy.training.len() {
+        let t = &world.economy.training[i];
+        if let Some(claim) = t.hotel
+            && buildings::hotel(&world.terrain, t.team, claim).is_none()
+        {
+            world.economy.training[i].hotel = None;
+        }
+    }
+    let mut done = Vec::new();
+    for i in 0..world.economy.training.len() {
+        let (team, hotel) = (world.economy.training[i].team, world.economy.training[i].hotel);
+        let first = !world.economy.training[..i].iter().any(|t| t.team == team && t.hotel == hotel);
+        if first {
+            let t = &mut world.economy.training[i];
+            t.left = t.left.saturating_sub(1);
+            if t.left == 0 {
+                done.push(i);
+            }
+        }
+    }
+    for i in done.into_iter().rev() {
+        let t = world.economy.training.remove(i);
+        if world.terrain.fort(t.team).hp > 0.0 {
+            come_out(world, t.team, t.kind, t.hotel, events);
+        }
+    }
+}
+
+/// A squad of `kind` of `team` out of its gate, or the door of its hotel on
+/// the claim `hotel`, walking a little way out to a free spot. Its id.
+pub fn come_out(world: &mut World, team: Team, kind: Kind, hotel: Option<u32>, events: &mut Vec<Event>) -> u32 {
+    let fort = world.terrain.fort(team);
     let spacing = world.tuning.squads.spacing;
     let door = hotel.and_then(|claim| buildings::hotel(&world.terrain, team, claim));
     // Where the men stand first, a little out so none is in the walls, and the way out.
@@ -208,23 +293,14 @@ pub fn recruit_at(world: &mut World, team: Team, kind: Kind, hotel: Option<u32>,
         Some(hotel) => buildings::hotel_door(&world.terrain, hotel, spacing),
         None => (fort.gate() + fort.out() * (spacing + 1.0), fort.out()),
     };
-    // The free spots 36 out of the gate, or the door.
-    let spots = spread(start + out * (35.0 - spacing), 9, team, &world.terrain);
-    // The first spot no squad of its side stands on or is walking to.
-    let taken = |p: Vec2| {
-        world.squads_of(team).any(|squad| {
-            squad.pos.distance(p) < 12.0
-                || squad.orders.iter().any(|order| matches!(order, Order::Move { to } if to.distance(p) < 12.0))
-        })
-    };
-    let rally = spots.iter().copied().find(|p| !taken(*p)).unwrap_or(spots[0]);
-    world.economy.money[team.index()] -= cost;
+    // The first free spot 36 out of the gate, or the door.
+    let rally = free_spread(start + out * (35.0 - spacing), 1, team, &world.terrain, &world.squads, &[])[0];
     let id = world.spawn(team, kind, start);
     if let Some(squad) = world.squads.iter_mut().find(|squad| squad.id == id) {
         squad.order(Order::Move { to: rally }, false);
     }
     events.push(Event::Recruited { squad: id, team, kind });
-    Some(id)
+    id
 }
 
 /// The unit circle in 16 steps, for the ring round a claim.
@@ -316,7 +392,7 @@ pub fn draw_claims(d: &mut DrawList, terrain: &Terrain, tuning: &Tuning, tick: u
                 }
             }
         }
-        if let Some(lot) = buildings::lot_of(terrain, claim.id).filter(|lot| lot.kind == buildings::Kind::Stockade) {
+        for lot in buildings::lots(terrain, claim.id).filter(|lot| lot.kind == buildings::Kind::Stockade) {
             draw_stakes(d, claim, lot, tuning.claim_radius, build_steps);
         }
         d.sprite(claim.kind.sprite(), claim.pos).tag("claim", claim.id);

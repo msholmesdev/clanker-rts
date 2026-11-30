@@ -136,7 +136,7 @@ pub fn buttons(world: &World, seat: usize) -> Vec<Button> {
         }
     }
     if let Some(claim) = world.controls[seat].claim
-        && let Some(lot) = buildings::lot_of(&world.terrain, claim)
+        && let Some(lot) = buildings::lot_of(&world.terrain, claim, team)
     {
         let bt = &world.tuning.buildings;
         let left = buildings::hold_left(&world.terrain, team, claim, bt).unwrap_or(0);
@@ -213,7 +213,7 @@ pub fn draw(d: &mut DrawList, world: &World, seat: usize) {
             draw_panel(d, world, seat);
             if world.controls[seat].aiming {
                 d.rect(Rect::new(0.0, 0.0, SCREEN_W, 13.0), Color::rgba(26, 28, 44, 170)).tag("hud", 0);
-                centered(d, 3.0, "Left-click the spot to throw at; right-click: cancel", Color::hex(0xffa040));
+                centered(d, 3.0, "Left-click the spot to throw at; right-click: cancel", GOLD);
             }
             if world.screen == Screen::Paused {
                 d.rect(Rect::new(0.0, 0.0, SCREEN_W, VIEW_H), Color::rgba(26, 28, 44, 140)).tag("hud", 0);
@@ -349,6 +349,9 @@ fn draw_panel(d: &mut DrawList, world: &World, seat: usize) {
         };
         d.rect(r, face).tag("hud", 0);
         d.rect_outline(r, INK).tag("hud", 0);
+        if let Action::Recruit { kind } = button.action {
+            draw_training(d, world, seat, kind, r);
+        }
         let x = (r.x + (r.w - button.label.len() as f32 * 8.0) / 2.0).floor();
         match button.icon {
             Some(icon) => {
@@ -360,6 +363,30 @@ fn draw_panel(d: &mut DrawList, world: &World, seat: usize) {
             }
         }
     }
+}
+
+/// Over a recruit button, the squads of its kind training for the seat's
+/// side: how many, in its top right corner, and how far the first along is,
+/// a bar along its top.
+fn draw_training(d: &mut DrawList, world: &World, seat: usize, kind: Kind, r: Rect) {
+    let team = Team::of_seat(seat);
+    let training = &world.economy.training;
+    let mine = || training.iter().enumerate().filter(|(_, t)| t.team == team && t.kind == kind);
+    let count = mine().count();
+    if count == 0 {
+        return;
+    }
+    // The first of the kind at the head of its door, training now.
+    let head = mine().find(|(i, t)| !training[..*i].iter().any(|o| o.team == team && o.hotel == t.hotel));
+    if let Some((_, t)) = head {
+        let done = 1.0 - t.left as f32 / t.steps.max(1) as f32;
+        d.rect(Rect::new(r.x + 1.0, r.y + 1.0, r.w - 2.0, 2.0), INK).tag("hud", 0);
+        d.rect(Rect::new(r.x + 1.0, r.y + 1.0, ((r.w - 2.0) * done).ceil().max(1.0), 2.0), GOLD).tag("hud", 0);
+    }
+    let count = count.to_string();
+    let x = r.right() - 1.0 - count.len() as f32 * 8.0;
+    d.rect(Rect::new(x - 1.0, r.y + 3.0, count.len() as f32 * 8.0 + 1.0, 9.0), INK).tag("hud", 0);
+    d.text(vec2(x, r.y + 4.0), count, GOLD).tag("hud", 0);
 }
 
 /// The side's money, and what its claims and fort bring in a minute.
@@ -389,10 +416,12 @@ fn draw_minimap(d: &mut DrawList, world: &World, seat: usize) {
     }
     for squad in &world.squads {
         let p = view::world_to_minimap(squad.pos);
-        let color = if world.controls[seat].selected.contains(&squad.id) { Color::hex(0xe8f070) } else { squad.team.color() };
+        let color = if world.controls[seat].selected.contains(&squad.id) { Color::hex(0xfff0a0) } else { squad.team.color() };
         d.rect(Rect::new(p.x.floor(), p.y.floor(), 1.0, 1.0), color).tag("hud", 0);
     }
-    // Where the side's squads came under fire: a ring closing in, blinking.
+    // Where the side's squads came under fire, or its buildings burnt: a ring
+    // closing in, blinking, gold for men and red for a building, both keys of
+    // the palette.
     for ping in world.combat.pings.iter().filter(|ping| ping.team == team) {
         let age = world.clock.saturating_sub(ping.start);
         if age % 20 >= 14 {
@@ -401,7 +430,8 @@ fn draw_minimap(d: &mut DrawList, world: &World, seat: usize) {
         let p = view::world_to_minimap(ping.pos);
         let r = (6.0 - (age % 40) as f32 / 10.0).floor();
         let ring = Rect::new(p.x.floor() - r, p.y.floor() - r, 2.0 * r + 1.0, 2.0 * r + 1.0);
-        d.rect_outline(ring, Color::hex(0xffa040)).tag("ping", 0);
+        let color = if ping.lost { Color::hex(0xec6a5e) } else { GOLD };
+        d.rect_outline(ring, color).tag("ping", 0);
     }
     let c = view::world_to_minimap(world.controls[seat].camera);
     let frame = Rect::new(c.x.floor(), c.y.floor(), (SCREEN_W / MINIMAP_SCALE).round(), (VIEW_H / MINIMAP_SCALE).round());

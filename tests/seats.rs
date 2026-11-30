@@ -147,7 +147,11 @@ fn seat_one_recruits_for_red_from_its_own_panel() {
     let button = hud::button(&world, 1, Action::Recruit { kind: Kind::Pistolero });
     assert!(button.enabled);
     let c = button.rect.center();
-    let events = click_as(&mut world, 1, (c.x as i32, c.y as i32), false);
+    let mut events = click_as(&mut world, 1, (c.x as i32, c.y as i32), false);
+    assert!(events.iter().any(|e| matches!(e, Event::Enlisted { team: Team::Red, kind: Kind::Pistolero })));
+    assert!(world.economy.training.iter().all(|t| t.team == Team::Red));
+    let train = rts::buildings::train_steps(&world, Team::Red, Kind::Pistolero);
+    events.extend(common::steps(&mut world, Input::NONE, train));
     assert!(
         events.iter().any(|e| matches!(e, Event::Recruited { team: Team::Red, kind: Kind::Pistolero, .. })),
         "{events:?}"

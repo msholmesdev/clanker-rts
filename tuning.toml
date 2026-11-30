@@ -103,6 +103,7 @@ depot = 20
 fort = 10
 claim_radius = 22.0 # pixels across a claim's ring, three quarters as tall
 take_steps = 300    # steps a side stands on a claim alone to take it
+train_steps = 180   # steps a recruit trains at the gate or a hotel, for each 100 of its cost: 3 s
 
 [forts]
 hp = 600.0
@@ -121,6 +122,7 @@ livery = 200        # the gun wagon
 saloon = 150
 saloon_cost = 0.85  # with a saloon, recruits cost this share
 saloon_mend = 0.5   # and men come back in this share of mend_every
+saloon_train = 0.5  # and recruits train in this share of the time
 powder_sticks = 5   # a burning powder house blows as this many sticks of this damage
 powder_damage = 6.0
 hold_steps = 1800   # steps a side holds a claim before it can upgrade it, on the claim's lot: 30 s

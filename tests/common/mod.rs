@@ -23,6 +23,21 @@ pub fn steps(world: &mut World, input: Input, n: u32) -> Vec<Event> {
     events
 }
 
+/// Steps with no input until every recruit blue paid for is out, at most a
+/// minute; the events.
+pub fn trained(world: &mut World) -> Vec<Event> {
+    let blue = |world: &World| world.economy.training.iter().any(|t| t.team == rts::squads::Team::Blue);
+    let mut events = Vec::new();
+    for _ in 0..3600 {
+        if !blue(world) {
+            break;
+        }
+        world.step(&Input::NONE, &mut events);
+    }
+    assert!(!blue(world), "recruits still training after a minute");
+    events
+}
+
 /// The canvas pixel over a world point, with the camera as it is.
 pub fn screen(world: &World, p: Vec2) -> (i32, i32) {
     let s = p - world.controls[0].camera;

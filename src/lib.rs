@@ -102,7 +102,9 @@ pub enum Event {
     ClaimTaken { claim: u32, team: Team },
     /// A side was paid for its claims and its fort.
     Paid { team: Team, amount: u32 },
-    /// A squad came out of its side's fort.
+    /// A side paid for a squad: it trains at the gate or a hotel.
+    Enlisted { team: Team, kind: Kind },
+    /// A squad came out of its side's fort or hotel.
     Recruited { squad: u32, team: Team, kind: Kind },
     /// A man came out of the fort to a squad standing by it.
     Reinforced { squad: u32, team: Team },
@@ -308,6 +310,9 @@ impl Game for World {
         AssetFile { name: "sounds/win.wav", bytes: include_bytes!("../assets/sounds/win.wav") },
         AssetFile { name: "sounds/loss.wav", bytes: include_bytes!("../assets/sounds/loss.wav") },
         AssetFile { name: "sounds/hammer.wav", bytes: include_bytes!("../assets/sounds/hammer.wav") },
+        AssetFile { name: "sounds/collapse.wav", bytes: include_bytes!("../assets/sounds/collapse.wav") },
+        AssetFile { name: "sounds/till.wav", bytes: include_bytes!("../assets/sounds/till.wav") },
+        AssetFile { name: "sounds/delivered.wav", bytes: include_bytes!("../assets/sounds/delivered.wav") },
     ];
     const CANVAS_SIZE: (u32, u32) = (480, 270);
     const POINTER: bool = true;
@@ -430,6 +435,7 @@ impl Game for World {
                     self.act(seat, action, events);
                 }
                 ai::step(self, events);
+                let news = events.len();
                 let arms = improvements::both_arms(&self.terrain, &self.tuning);
                 squads::step(&mut self.squads, &self.terrain, &arms);
                 combat::step(
@@ -445,6 +451,8 @@ impl Game for World {
                 improvements::step(&mut self.terrain, events);
                 wagons::step(&mut self.wagons, &self.squads, self.clock);
                 economy::step(&mut self.economy, &mut self.squads, &mut self.terrain, &self.tuning, self.tick, events);
+                economy::train(self, events);
+                combat::ping_losses(&mut self.combat, &self.terrain, &events[news..], self.clock);
                 for control in &mut self.controls {
                     control::prune(control, &self.squads);
                     control::prune_claim(control, &self.terrain);
@@ -659,9 +667,10 @@ impl Game for World {
         World::sound_seat(event, 0)
     }
 
-    /// Every seat hears the guns, the blasts and a claim taken. A side's own
-    /// news is its seat's alone: its men under fire, its hammers, its
-    /// recruits, the other side's out of its sight. A fort's fall is the loss
+    /// Every seat hears the guns, the blasts, a claim taken and a building
+    /// burnt. A side's own news is its seat's alone: its men under fire, its
+    /// hammers, its recruits, its upgrades bought and come, the other side's
+    /// out of its sight. A fort's fall is the loss
     /// for its side's seat and the win for the other's.
     fn sound_seat(event: &Event, seat: u32) -> Option<&'static str> {
         let me = Team::of_seat(seat as usize);
@@ -675,6 +684,9 @@ impl Game for World {
             Event::UnderFire { team, .. } if *team == me => Some("ricochet"),
             Event::BuildStarted { team, .. } | Event::Built { team, .. } if *team == me => Some("hammer"),
             Event::Recruited { team, .. } if *team == me => Some("recruit"),
+            Event::BuildingLost { .. } => Some("collapse"),
+            Event::Bought { team, .. } if *team == me => Some("till"),
+            Event::Improved { team, .. } if *team == me => Some("delivered"),
             Event::FortDestroyed { team } if *team == me => Some("loss"),
             Event::FortDestroyed { .. } => Some("win"),
             _ => None,

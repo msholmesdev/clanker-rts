@@ -6,8 +6,8 @@
 //!
 //! Pistoleros come from the fort. The gunsmith unlocks riflemen, the powder
 //! house dynamiters, the livery the gun wagon, the livery and the gunsmith
-//! together the Gatling. The saloon makes recruits cheaper and men come back
-//! quicker by the fort. A powder house that burns blows, a string of sticks
+//! together the Gatling. The saloon makes recruits cheaper and quicker to
+//! train, and men come back quicker by the fort. A powder house that burns blows, a string of sticks
 //! about its lot.
 //!
 //! Each claim has a lot too, beside its building, for one upgrade, which its
@@ -46,6 +46,8 @@ pub struct BuildingsTuning {
     /// man back by the fort takes this share of `forts.mend_every`.
     pub saloon_cost: f32,
     pub saloon_mend: f32,
+    /// With a saloon standing, a recruit trains in this share of the time.
+    pub saloon_train: f32,
     /// A powder house that burns blows as this many sticks, each of this
     /// damage at its middle, a few steps apart.
     pub powder_sticks: u32,
@@ -86,7 +88,7 @@ pub enum Kind {
     PowderHouse,
     /// The gun wagon; with the gunsmith, the Gatling.
     Livery,
-    /// Recruits cheaper, men back quicker.
+    /// Recruits cheaper and trained quicker, men back quicker.
     Saloon,
     /// On a claim: it pays more.
     Mill,
@@ -334,14 +336,22 @@ pub fn raise(terrain: &mut Terrain, team: Team, kind: Kind, tuning: &BuildingsTu
     }
 }
 
-/// The lot of the claim `claim`, and what is on it.
-pub fn lot_of(terrain: &Terrain, claim: u32) -> Option<&Building> {
-    terrain.buildings.iter().find(|b| b.claim == Some(claim))
+/// The lot of the claim `claim` that `team` builds on, and what is on it: the
+/// claim's one, or of the middle claim's two, the one on `team`'s half.
+pub fn lot_of(terrain: &Terrain, claim: u32, team: Team) -> Option<&Building> {
+    let shared = lots(terrain, claim).count() == 1;
+    lots(terrain, claim).find(|b| shared || b.team == team)
 }
 
-/// Whether the claim `claim` has an upgrade of `kind` standing.
+/// Every lot of the claim `claim`: one, or the middle claim's two.
+pub fn lots(terrain: &Terrain, claim: u32) -> impl Iterator<Item = &Building> {
+    terrain.buildings.iter().filter(move |b| b.claim == Some(claim))
+}
+
+/// Whether the claim `claim` has an upgrade of `kind` standing. Only its
+/// holder's can stand.
 pub fn upgraded(terrain: &Terrain, claim: u32, kind: Kind) -> bool {
-    lot_of(terrain, claim).is_some_and(|b| b.kind == kind && b.stage == Stage::Standing)
+    lots(terrain, claim).any(|b| b.kind == kind && b.stage == Stage::Standing)
 }
 
 /// The steps `team` has still to hold the claim `claim` before it can upgrade
@@ -356,7 +366,7 @@ pub fn hold_left(terrain: &Terrain, team: Team, claim: u32, tuning: &BuildingsTu
 /// ruin, and it has the money.
 pub fn can_upgrade(world: &World, team: Team, claim: u32, kind: Kind) -> bool {
     let bt = &world.tuning.buildings;
-    let free = lot_of(&world.terrain, claim).is_some_and(|b| matches!(b.stage, Stage::Lot | Stage::Ruin));
+    let free = lot_of(&world.terrain, claim, team).is_some_and(|b| matches!(b.stage, Stage::Lot | Stage::Ruin));
     kind.on_claim()
         && free
         && hold_left(&world.terrain, team, claim, bt) == Some(0)
@@ -370,7 +380,7 @@ pub fn upgrade(world: &mut World, team: Team, claim: u32, kind: Kind, events: &m
     if !can_upgrade(world, team, claim, kind) {
         return false;
     }
-    let Some(id) = lot_of(&world.terrain, claim).map(|b| b.id) else { return false };
+    let Some(id) = lot_of(&world.terrain, claim, team).map(|b| b.id) else { return false };
     begin(world, id, team, kind, events);
     true
 }
@@ -378,7 +388,8 @@ pub fn upgrade(world: &mut World, team: Team, claim: u32, kind: Kind, events: &m
 /// `team`'s `kind` standing on the claim `claim` at once, at no cost: for the
 /// starts and tests. The claim is not given to `team`.
 pub fn raise_upgrade(terrain: &mut Terrain, claim: u32, team: Team, kind: Kind, tuning: &BuildingsTuning) {
-    if let Some(building) = terrain.buildings.iter_mut().find(|b| b.claim == Some(claim)) {
+    let Some(id) = lot_of(terrain, claim, team).map(|b| b.id) else { return };
+    if let Some(building) = terrain.buildings.iter_mut().find(|b| b.id == id) {
         building.team = team;
         building.kind = kind;
         building.stage = Stage::Standing;
@@ -388,7 +399,7 @@ pub fn raise_upgrade(terrain: &mut Terrain, claim: u32, team: Team, kind: Kind, 
 
 /// The claim `claim`'s upgrade burnt, if it is up: its claim was lost.
 pub fn burn_upgrade(buildings: &mut [Building], claim: u32, events: &mut Vec<Event>) {
-    if let Some(building) = buildings.iter_mut().find(|b| b.claim == Some(claim) && b.up()) {
+    for building in buildings.iter_mut().filter(|b| b.claim == Some(claim) && b.up()) {
         building.stage = Stage::Ruin;
         building.hp = 0.0;
         events.push(Event::BuildingLost { building: building.id, team: building.team, kind: building.kind });
@@ -421,8 +432,7 @@ pub fn stockade_cut(
     tuning: &BuildingsTuning,
 ) -> f32 {
     let behind = terrain.claims.iter().any(|claim| {
-        lot_of(terrain, claim.id)
-            .is_some_and(|b| b.team == team && b.kind == Kind::Stockade && b.stage == Stage::Standing)
+        lots(terrain, claim.id).any(|b| b.team == team && b.kind == Kind::Stockade && b.stage == Stage::Standing)
             && economy::inside(claim, target, radius)
             && !economy::inside(claim, shooter, radius)
     });
@@ -431,7 +441,7 @@ pub fn stockade_cut(
 
 /// The hotel of `team` standing on the claim `claim`.
 pub fn hotel(terrain: &Terrain, team: Team, claim: u32) -> Option<&Building> {
-    lot_of(terrain, claim).filter(|b| b.team == team && b.kind == Kind::Hotel && b.stage == Stage::Standing)
+    lot_of(terrain, claim, team).filter(|b| b.team == team && b.kind == Kind::Hotel && b.stage == Stage::Standing)
 }
 
 /// Where a recruit from a hotel stands first, and the way he walks out: out of
@@ -450,6 +460,14 @@ pub fn recruit_cost(world: &World, team: Team, kind: squads::Kind) -> u32 {
     } else {
         cost
     }
+}
+
+/// The steps a recruit of `kind` of `team` trains: `economy.train_steps` for
+/// each 100 of its kind's cost, fewer with a saloon.
+pub fn train_steps(world: &World, team: Team, kind: squads::Kind) -> u32 {
+    let base = world.tuning.economy.train_steps as f32 * world.tuning.squads.of(kind).cost as f32 / 100.0;
+    let saloon = if standing(&world.terrain, team, Kind::Saloon) { world.tuning.buildings.saloon_train } else { 1.0 };
+    ((base * saloon).round() as u32).max(1)
 }
 
 /// The steps between men back by `team`'s fort: fewer with a saloon, and
@@ -590,7 +608,27 @@ pub fn draw(d: &mut DrawList, building: &Building, tick: u32, tuning: &Buildings
         let done = 1.0 - left as f32 / tuning.build_steps.max(1) as f32;
         bar(d, top - 4.0, done, Color::hex(0xf2c23e));
     }
-    if building.up() && building.hp < tuning.hp && building.stage == Stage::Standing {
+    let hurt = building.up() && building.hp < tuning.hp && building.stage == Stage::Standing;
+    if hurt {
         bar(d, top, building.hp / tuning.hp, building.team.color());
+    }
+    // On its roof's peak, or over the bar when it shows.
+    draw_bought(d, building, if hurt { top - 6.0 } else { top });
+}
+
+/// Over a shop's roof, a mark for each upgrade bought at it, left to right in
+/// the order bought: gold once it has come, an outline while it comes.
+fn draw_bought(d: &mut DrawList, building: &Building, y: f32) {
+    let n = building.bought.len() as f32;
+    for (i, bought) in building.bought.iter().enumerate() {
+        let x = (building.pos.x - n * 3.0 + i as f32 * 6.0).floor();
+        let mark = Rect::new(x, y, 5.0, 5.0);
+        d.rect(mark, Color::hex(0x1a1c2c)).tag("bought", building.id);
+        let inside = Rect::new(x + 1.0, y + 1.0, 3.0, 3.0);
+        if bought.left == 0 {
+            d.rect(inside, Color::hex(0xf2c23e)).tag("bought", building.id);
+        } else {
+            d.rect_outline(inside, Color::hex(0xa26a16)).tag("bought", building.id);
+        }
     }
 }

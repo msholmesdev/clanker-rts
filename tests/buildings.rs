@@ -97,7 +97,7 @@ fn each_kind_needs_its_buildings_the_gatling_both() {
     let mut world = common::world("match");
     world.economy.money = [5000, 0];
     let mut events = Vec::new();
-    let mut recruits = |world: &mut World, kind| economy::recruit(world, Team::Blue, kind, &mut events).is_some();
+    let mut recruits = |world: &mut World, kind| economy::recruit(world, Team::Blue, kind, &mut events);
     for kind in [squads::Kind::Rifleman, squads::Kind::Dynamiter, squads::Kind::Gunner, squads::Kind::Gatling] {
         assert!(!recruits(&mut world, kind), "{kind:?} with no buildings");
         assert!(!hud::button(&world, 0, Action::Recruit { kind }).enabled);
@@ -235,7 +235,7 @@ fn a_saloon_makes_recruits_cheaper_and_men_come_back_quicker() {
     assert_eq!(hud::button(&world, 0, Action::Recruit { kind: squads::Kind::Pistolero }).label, cheaper.to_string());
     let money = world.economy.money(Team::Blue);
     let mut events = Vec::new();
-    economy::recruit(&mut world, Team::Blue, squads::Kind::Pistolero, &mut events).expect("recruited");
+    assert!(economy::recruit(&mut world, Team::Blue, squads::Kind::Pistolero, &mut events));
     assert_eq!(world.economy.money(Team::Blue), money - cheaper);
 }
 
@@ -254,4 +254,18 @@ fn building_passes_the_determinism_restore_and_per_step_checks() {
     let mut runner = run.runner();
     runner.run_to(run.end());
     assert!(buildings::standing(&runner.state().terrain, Team::Blue, Kind::Saloon), "the saloon went up");
+}
+
+#[test]
+fn a_building_lost_is_heard_by_both_and_pinged_for_its_side() {
+    let mut world = common::world("base");
+    let bt = world.tuning.buildings.clone();
+    buildings::raise(&mut world.terrain, Team::Blue, Kind::Saloon, &bt);
+    let saloon = buildings::of(&world.terrain, Team::Blue, Kind::Saloon).unwrap().clone();
+    world.terrain.buildings.iter_mut().find(|b| b.id == saloon.id).unwrap().hp = 0.0;
+    let events = common::step(&mut world, Input::NONE);
+    let lost = events.iter().find(|e| matches!(e, rts::Event::BuildingLost { .. })).expect("it burnt");
+    assert_eq!((World::sound_seat(lost, 0), World::sound_seat(lost, 1)), (Some("collapse"), Some("collapse")));
+    let ping = world.combat.pings.iter().find(|p| p.lost).expect("a ping");
+    assert!(ping.team == Team::Blue && ping.pos == saloon.pos, "{ping:?}");
 }

@@ -302,7 +302,7 @@ fn both_minds_think_on_the_same_step_so_neither_sets_out_first() {
     // well when it was first.
     let mut world = a_match(1, true);
     let mut first = [None, None];
-    for frame in 0..200u32 {
+    for frame in 0..400u32 {
         for event in common::step(&mut world, Input::NONE) {
             if let Event::Recruited { team, .. } = event {
                 first[team.index()].get_or_insert(frame);

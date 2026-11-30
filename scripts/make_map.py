@@ -128,15 +128,19 @@ def barrels(c, r):
 # Cover round each claim: a fence in front, barrels to one side.
 for kind, c, r in CLAIMS:
     if (kind, c, r) == ("gold", 99, 59):
+        # No fence to the west: each side's lot for the claim's upgrade
+        # stands there and at its twin, to the east. The barrel goes on from
+        # the fence, clear of both.
         fence_h(c - 2, r - 4, 3)
-        fence_v(c - 5, r - 1, 3)
-        barrels(c + 4, r - 3)
+        barrels(c + 1, r - 4)
     else:
-        # The depot's fence is to its north, off the track.
+        # The depot's fence is to its north, off the track. The barrels go on
+        # from the end of the fence to the east, away from the lot, the 40
+        # pixels of whose upgrade hid them, and from red's twin of it.
         fence_h(c - 2, r - 3 if kind == "depot" else r + 4, 6)
         fence_v(c + 5, r - 2, 3)
-        barrels(c - 4, r - 2)
-        barrels(c - 4, r - 1)
+        barrels(c + 5, r + 1)
+        barrels(c + 5, r + 2)
 
 # The claims' buildings stand at the back of their rings, and are solid: two
 # rows of cells behind the claim's 2x2, as wide as the building's walls. Every
@@ -157,8 +161,9 @@ for kind, c, r in CLAIMS:
 # Each claim's lot for its upgrade, 3x3 solid cells beside its ring on the side
 # of its half's fort, level with it, the spawn `upgrade` on its top-left: the
 # game gives each lot to the claim nearest it. Red's are the twins of blue's.
-# The middle claim has none: a lot on one side of it would be in one side's way.
-for kind, c, r in CLAIMS[1:]:
+# The middle claim has two, blue's lot to its west and red's, the twin, to its
+# east: each side builds on its own, so neither is in the other's way alone.
+for kind, c, r in CLAIMS:
     left, top = c - 6, r
     for rr in range(top, top + 3):
         for cc in range(left, left + 3):

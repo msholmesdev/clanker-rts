@@ -45,13 +45,17 @@ pub struct Fallen {
     pub until: u32,
 }
 
-/// Where a squad came under fire, for the minimap.
+/// Where a squad came under fire, or a building of the side burnt, for the
+/// minimap.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Ping {
     pub pos: Vec2,
     pub team: Team,
     pub start: u32,
     pub until: u32,
+    /// A building burnt, not men under fire.
+    #[serde(default)]
+    pub lost: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -398,9 +402,21 @@ fn alarm(squads: &mut [Squad], combat: &mut Combat, id: u32, by: u32, tuning: &T
     let i = squad.team.index();
     if fresh && tick >= combat.next_alert[i] {
         combat.next_alert[i] = tick + tuning.squads.alert_every;
-        combat.pings.push(Ping { pos: squad.pos, team: squad.team, start: tick, until: tick + PING_FOR });
+        combat.pings.push(Ping { pos: squad.pos, team: squad.team, start: tick, until: tick + PING_FOR, lost: false });
         let (x, y) = (squad.pos.x.round() as i32, squad.pos.y.round() as i32);
         events.push(Event::UnderFire { squad: id, team: squad.team, x, y });
+    }
+}
+
+/// A ping on the minimap of its side for each building lost in `events`, on
+/// its lot, every one of them: a side loses few.
+pub fn ping_losses(combat: &mut Combat, terrain: &Terrain, events: &[Event], tick: u32) {
+    for event in events {
+        if let Event::BuildingLost { building, team, .. } = event
+            && let Some(b) = terrain.buildings.iter().find(|b| b.id == *building)
+        {
+            combat.pings.push(Ping { pos: b.pos, team: *team, start: tick, until: tick + PING_FOR, lost: true });
+        }
     }
 }
 

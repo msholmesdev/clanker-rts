@@ -4,6 +4,14 @@
 
 Written by session 10, 2026-11-29. Read this first, then the milestone in hand.
 
+- The open items (session 16, 2026-11-30, at the owner's word, "fix all" of the long-standing problems and the small fixes):
+  - Stacking: a move order goes to `control::free_spread`'s spots, those no other squad of the side stands on, holds as its post or walks to (`control::TAKEN`, 12), and recruits rally the same way; and squads of a side with no orders standing within `squads::APART` (12) of each other step apart at 12 pixels a second, their posts with them, still firing (`squads::make_room`).
+  - Hold answers fire: a holding squad shot at from beyond its range by a squad within `squads.leash` plus its range of its post walks in until it can fire, stands, and walks back to its post once the attacker is gone. This changes M7's hold, which never moved. A squad of no range does not.
+  - Recruits train: the button pays and queues (`Event::Enlisted`); each door (the gate, a hotel) trains its first, `economy.train_steps` (180) for each 100 of the kind's cost, and holds `economy::QUEUE` (5). A saloon trains in `buildings.saloon_train` (0.5) of the time. The button shows how many of its kind train and a bar for the first. A hotel lost hands its queue to the gate. The route waits 900 steps for its riflemen and wins at frame 12265.
+  - Feedback: a building burnt plays `collapse` for both seats and pings red on its side's minimap (`combat::ping_losses`); an upgrade bought plays `till`, come `delivered`, for its side's seat; a shop shows a mark on its roof an upgrade, gold once come, an outline while it comes.
+  - Men come back by a hotel of their side as by the fort, out of its door. The middle claim has a lot on each side's half where its west fence was, each side's its own (`buildings::lot_of` takes the side; `lots`). The barrels by the side claims, hidden behind the upgrades, and the middle claim's, behind red's new lot, stand east of the claims now; `tests/upgrades.rs` checks no cover is behind a claim's lot. The drag box has no see-through fill, and it and the selection marks are the palette's gold_light; the under-fire ping is gold.
+  - Self-play, seeds 1 to 60: blue 42, red 18, the median match 11778 frames (session 13 had blue 139, red 101 over 240 seeds). With `economy.train_steps=1` it is blue 33, red 26, so the training is most of the new lean to blue; why is not found yet (both minds recruit on the same thought, and the doors train alike). The owner has not played any of it.
+
 - Multiplayer (session 14, 2026-11-29, at the owner's word, "multiplayer was added to the clanker engine, can you implement it"): two players over the engine's lockstep (A97), seat 0 blue and seat 1 red, each with its own camera, selection, groups, panel, tooltips and sounds. Red's computer plays red until seat 1 gives any input, then gives it over for good. See "Multiplayer as built" at the end, which says how to play a match. Played by two windows on this machine through a local server, untouched by a person: no desync; the owner has not played a match.
 
 - **M9, claim upgrades**, is done (see "M9 as built" at the end): every milestone the owner has asked for is built. Next is what the owner finds when they play, and the open items of M9.
@@ -182,7 +190,7 @@ Where things are:
 
 Open: known thin, none of it wrong by a test.
 
-- A squad fired on from beyond its own range does not answer or close in; only an attack order makes it walk to a target. M5 may want a "return fire" rule for both sides.
+- A squad fired on from beyond its own range does not answer or close in; only an attack order makes it walk to a target. M5 may want a "return fire" rule for both sides. (Fixed in session 16: a holding squad steps up to answer, see the status.)
 - Squads ordered at different times to one spot stand on each other; only one order spreads its squads.
 - Men do not look for the cover beside them: a squad's formation is fixed about its middle, so the player places it.
 - The selection marks under the men are faint; the bar over a selected squad is what reads.
@@ -203,7 +211,7 @@ Where things are:
 
 Open: known thin, none of it wrong by a test.
 
-- Squads still stack when ordered to one spot at different times; the route's five squads crowd the east wall of red's fort, against the map's edge.
+- Squads still stack when ordered to one spot at different times; the route's five squads crowd the east wall of red's fort, against the map's edge. (Fixed in session 16: orders go to free spots and idle squads step apart.)
 - Red does nothing with its money until M5.
 - A siege order whose wall point cannot be reached would make a path again every step.
 - `paid` is two events every five seconds; a run's event list is mostly shots and pays.
@@ -228,7 +236,7 @@ Open: known thin, none of it wrong by a test.
 - Dynamiters walk into rifle range to throw and die there: nothing makes them keep their distance, and they are not in the route or in red's hands yet. M5 and M6 judge whether they are worth their 150.
 - A blast's flash is three plain circles and its fire, smoke and dirt are bursts; no light. The crater is drawn under the claims' rings and over the ground only.
 - A stick in the air is not a target and nothing can dodge it but by walking; squads ordered to move get out, standing ones do not.
-- Squads still stack when ordered to one spot at different times.
+- Squads still stack when ordered to one spot at different times. (Fixed in session 16: see the status.)
 - `squads.rs` was 467 lines, past the guide's 400: split in M4 into `kinds.rs`, `squads.rs` and `wagons.rs`.
 - The owner has not played M1, M2 or M3 yet.
 
@@ -306,7 +314,7 @@ Open:
 - Units walk over the claim buildings and the trees, which are not solid. The far horse is mostly hidden by the near one. The ruin of the fort is thin.
 - The `look` line still puts a squad of blue dynamiters on the trail at contrast 1.0: grey hats and brown on brown ground.
 - The computer's dynamiters still blast its own men, its attackers trickle in, it never pulls back to mend, and its plan was not retuned with the kinds. Nothing kites but the gun wagon, and only on an attack order; an idle one stands.
-- A squad fired on from beyond its range still does not answer (M1's open list), so a Gatling, now out-ranged by riflemen, stands under their fire unless ordered.
+- A squad fired on from beyond its range still does not answer (M1's open list), so a Gatling, now out-ranged by riflemen, stands under their fire unless ordered. (Fixed in session 16: holding, it steps up to answer.)
 
 ## M7 as built
 
@@ -340,9 +348,9 @@ Open:
 
 - The owner has not played or heard any of it, M6's, M7's or M8's; the costs and `build_steps` are first guesses, checked only by self-play.
 - Red's buildings are blue's flipped, so their signs read backward; the signs carry no letters, only dots.
-- A building lost has no sound but the powder house's blasts, and no alert or ping.
+- A building lost has no sound but the powder house's blasts, and no alert or ping. (Fixed in session 16: `collapse`, heard by both seats, and a red ping on its side's minimap.)
 - The computer always builds the four in its plan's order and never chooses; its attackers burn buildings only within `engage`, and it does not defend them but as it defends its fort.
-- Recruiting is still at once, so the saloon makes recruits cheaper, not quicker.
+- Recruiting is still at once, so the saloon makes recruits cheaper, not quicker. (Fixed in session 16: recruits train, and the saloon halves it.)
 
 ## M9 as built
 
@@ -357,9 +365,9 @@ Open:
 
 - The computer's red edge with upgrades in self-play, above: found and mended in session 13, the middle claim's tailings (see the status). The side claims' buildings are still not twins, which self-play does not feel.
 - The owner has not played or heard any of M6 to M9; the costs, `hold_steps` and `mill_pay` are first guesses.
-- A barrel by each claim's lot stands behind the upgrade's sprite, hidden, and still gives cover.
-- Men do not come back by a hotel, only by the fort.
-- The middle claim cannot be upgraded.
+- A barrel by each claim's lot stands behind the upgrade's sprite, hidden, and still gives cover. (Fixed in session 16: the barrels moved east of each claim.)
+- Men do not come back by a hotel, only by the fort. (Fixed in session 16: they do.)
+- The middle claim cannot be upgraded. (Fixed in session 16: it has a lot on each side's half.)
 
 ## Shop upgrades as built
 
@@ -380,7 +388,7 @@ Decided:
 Open:
 
 - The owner has not played them; the costs and the multipliers are first guesses, and the duels of `tests/balance.rs` have no upgrades in them.
-- No sound when one is bought or comes, and no mark on the shop's sprite that it has them.
+- No sound when one is bought or comes, and no mark on the shop's sprite that it has them. (Fixed in session 16: `till` and `delivered`, and a mark on the roof an upgrade.)
 - The computer buys every upgrade in its plan's order and never chooses by what the enemy fields.
 
 ## Multiplayer as built
@@ -413,4 +421,4 @@ Open:
 - There is no fog: each side sees all of the other's, as against the computer.
 - A seat that drops stalls the match (the engine's A97 leaves it so); the game has no way to hand a dropped side back to its computer, and no chat or ready check on the title: either seat's click starts the match.
 - Not in the browser: the shipped web page and the `player` have no `--connect`.
-- A frame where a box was dragged and squads move has one color off the palette (`look` of `sim run`), on either seat; the commit before this change has it too.
+- A frame where a box was dragged and squads move has one color off the palette (`look` of `sim run`), on either seat; the commit before this change has it too. (Fixed in session 16: the box and the selection marks are the palette's gold_light, the box with no fill.)

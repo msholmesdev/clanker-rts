@@ -160,8 +160,19 @@ fn the_recruit_button_buys_a_squad_that_walks_out_of_the_gate_and_greys_when_sho
     let pistol = hud::button(&world, 0, Action::Recruit { kind: Kind::Pistolero });
     assert!(pistol.enabled && pistol.label == "100", "{pistol:?}");
     let p = (pistol.rect.x as i32 + 8, pistol.rect.y as i32 + 8);
-    let events = click(&mut world, p, false);
+    let mut events = click(&mut world, p, false);
     assert_eq!(world.economy.money(Team::Blue), 120);
+    // Paid for, it trains at the gate first, its button showing it.
+    assert!(events.contains(&Event::Enlisted { team: Team::Blue, kind: Kind::Pistolero }));
+    assert_eq!(ids(&world, Team::Blue), before, "not out yet");
+    let train = rts::buildings::train_steps(&world, Team::Blue, Kind::Pistolero);
+    assert_eq!(train, world.tuning.economy.train_steps);
+    assert_eq!(world.economy.training.len(), 1);
+    let left = world.economy.training[0].left;
+    assert!(left < train && left + 3 > train, "{left} of {train} steps left after the click");
+    events.extend(steps(&mut world, Input::NONE, left - 1));
+    assert_eq!(ids(&world, Team::Blue), before, "not out a step early");
+    events.extend(common::trained(&mut world));
     let new: Vec<u32> = ids(&world, Team::Blue).into_iter().filter(|id| !before.contains(id)).collect();
     assert_eq!(new.len(), 1, "one squad recruited");
     let recruit = world.squad(new[0]).unwrap();
@@ -195,7 +206,7 @@ fn the_recruit_button_buys_a_squad_that_walks_out_of_the_gate_and_greys_when_sho
     assert_eq!(world.squads_of(Team::Blue).count(), count, "a grey button does nothing");
     assert!(!events.iter().any(|event| matches!(event, Event::Recruited { .. })));
     // Two recruits stand apart.
-    run_until(&mut world, 300, |_| false);
+    run_until(&mut world, 600, |_| false);
     let all: Vec<Vec2> = world.squads_of(Team::Blue).map(|squad| squad.pos).collect();
     let last = &all[all.len() - 2..];
     assert!(last[0].distance(last[1]) > 12.0, "{last:?}");
@@ -300,4 +311,59 @@ fn the_middle_claim_is_as_open_from_the_south_as_from_the_north_and_shows_its_ta
     );
     let others = commands.iter().filter(|c| matches!(c.op, Op::Sprite { name: "tailings", .. })).count();
     assert_eq!(others, 1, "only the middle claim has tailings");
+}
+
+#[test]
+fn recruits_train_one_at_a_time_a_door_holds_five_and_a_saloon_trains_quicker() {
+    let mut world = tuned("match", |t| {
+        t.ai.red = false;
+        t.economy.pay_every = 100_000;
+        t.economy.start_money = 10_000;
+    });
+    let mut events = Vec::new();
+    let train = rts::buildings::train_steps(&world, Team::Blue, Kind::Pistolero);
+    for _ in 0..rts::economy::QUEUE {
+        assert!(rts::economy::recruit(&mut world, Team::Blue, Kind::Pistolero, &mut events));
+    }
+    let money = world.economy.money(Team::Blue);
+    assert!(!rts::economy::recruit(&mut world, Team::Blue, Kind::Pistolero, &mut events), "the gate is full");
+    assert_eq!(world.economy.money(Team::Blue), money, "and nothing paid");
+    let before = ids(&world, Team::Blue).len();
+    steps(&mut world, Input::NONE, train);
+    assert_eq!(ids(&world, Team::Blue).len(), before + 1, "one out, the rest wait");
+    assert!(world.economy.training.iter().all(|t| t.left == t.steps), "the next has not begun before its turn");
+    steps(&mut world, Input::NONE, train * 4);
+    assert_eq!(ids(&world, Team::Blue).len(), before + 5);
+    // A rifleman, dearer, trains longer; a saloon halves both.
+    let rifle = rts::buildings::train_steps(&world, Team::Blue, Kind::Rifleman);
+    assert_eq!(rifle, (train as f32 * 1.2).round() as u32);
+    let bt = world.tuning.buildings.clone();
+    rts::buildings::raise(&mut world.terrain, Team::Blue, rts::buildings::Kind::Saloon, &bt);
+    let quick = rts::buildings::train_steps(&world, Team::Blue, Kind::Pistolero);
+    assert_eq!(quick, (train as f32 * bt.saloon_train).round() as u32);
+    assert!(quick < train);
+}
+
+#[test]
+fn the_recruit_button_shows_the_squads_of_its_kind_training() {
+    let mut world = tuned("match", |t| {
+        t.ai.red = false;
+        t.economy.start_money = 10_000;
+    });
+    let mut events = Vec::new();
+    for _ in 0..3 {
+        rts::economy::recruit(&mut world, Team::Blue, Kind::Pistolero, &mut events);
+    }
+    steps(&mut world, Input::NONE, 30);
+    let mut list = DrawList::new();
+    world.draw(&mut list);
+    let texts: Vec<&str> = list
+        .commands()
+        .iter()
+        .filter_map(|command| match &command.op {
+            Op::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(texts.contains(&"3"), "the count over the button: {texts:?}");
 }

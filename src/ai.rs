@@ -382,7 +382,7 @@ fn recruit(world: &mut World, team: Team, events: &mut Vec<Event>) {
                 false
             } else {
                 buildings::unlocked(&world.terrain, team, kind)
-                    && economy::recruit_at(world, team, kind, hotel, events).is_some()
+                    && economy::recruit_at(world, team, kind, hotel, events)
             }
         }
     };
@@ -401,7 +401,7 @@ pub fn upgrade_spot(world: &World, team: Team, kind: buildings::Kind) -> Option<
     let own = world.terrain.fort(team).pos;
     let enemy = world.terrain.fort(team.other()).pos;
     let free = |id: u32| {
-        buildings::lot_of(&world.terrain, id).is_some_and(|b| matches!(b.stage, Stage::Lot | Stage::Ruin))
+        buildings::lot_of(&world.terrain, id, team).is_some_and(|b| matches!(b.stage, Stage::Lot | Stage::Ruin))
             && buildings::hold_left(&world.terrain, team, id, bt) == Some(0)
     };
     let ready = world.terrain.claims.iter().filter(|claim| free(claim.id));

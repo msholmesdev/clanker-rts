@@ -6,6 +6,7 @@
 use engine::prelude::*;
 
 use crate::buildings::{self, Kind, Stage};
+use crate::economy;
 use crate::hud::{self, Action, Button};
 use crate::improvements::{self, Improvement};
 use crate::squads::{self, Team};
@@ -140,7 +141,14 @@ fn recruit(world: &World, seat: usize, kind: squads::Kind) -> Parts {
     } else if money < cost {
         Some((format!("Need ${} more", cost - money), Tone::Blocked))
     } else {
-        Some(("Click: out of the gate".to_string(), Tone::Ready))
+        let hotel = world.controls[seat].claim.filter(|claim| buildings::hotel(&world.terrain, team, *claim).is_some());
+        let door = if hotel.is_some() { "hotel" } else { "gate" };
+        if economy::queued(&world.economy, team, hotel) >= economy::QUEUE {
+            Some((format!("The {door} has {} waiting", economy::QUEUE), Tone::Blocked))
+        } else {
+            let seconds = buildings::train_steps(world, team, kind).div_ceil(60);
+            Some((format!("Click: trains {seconds} s at the {door}"), Tone::Ready))
+        }
     };
     (kind.name().to_string(), Some(cost), lines, status)
 }
@@ -155,8 +163,10 @@ fn does(world: &World, kind: Kind) -> Vec<String> {
         Kind::Saloon => {
             let cheaper = ((1.0 - bt.saloon_cost) * 100.0).round();
             let mend = (bt.saloon_mend * 100.0).round();
+            let train = (bt.saloon_train * 100.0).round();
             return vec![
-                format!("Recruits cost {cheaper}% less."),
+                format!("Recruits cost {cheaper}% less"),
+                format!("and train in {train}% the time."),
                 format!("Men come back in {mend}% the time."),
             ];
         }
@@ -165,7 +175,7 @@ fn does(world: &World, kind: Kind) -> Vec<String> {
             let cut = (bt.stockade_cover * 100.0).round();
             return vec![format!("Shots at your men here: -{cut}%."), "The claim can't be taken.".to_string()];
         }
-        Kind::Hotel => &["Recruit here, as at the gate:", "select the claim, then recruit."],
+        Kind::Hotel => &["Recruit here, as at the gate:", "select the claim, then recruit.", "Men come back by it, too."],
     };
     lines.iter().map(|line| line.to_string()).collect()
 }
@@ -210,7 +220,7 @@ fn upgrade(world: &World, seat: usize, kind: Kind) -> Parts {
     let mut lines = does(world, kind);
     lines.push("One a claim; burns if it's lost.".to_string());
     let status = world.controls[seat].claim.and_then(|claim| {
-        let lot = buildings::lot_of(&world.terrain, claim)?;
+        let lot = buildings::lot_of(&world.terrain, claim, team)?;
         let left = buildings::hold_left(&world.terrain, team, claim, bt).unwrap_or(0);
         Some(match lot.stage {
             Stage::Lot | Stage::Ruin if left > 0 => (format!("Hold the claim {} s more", left.div_ceil(60)), Tone::Blocked),

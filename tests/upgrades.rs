@@ -20,8 +20,9 @@ fn press(world: &mut World, button: &Button) -> Vec<Event> {
     click(world, (c.x as i32, c.y as i32), false)
 }
 
+/// Blue's lot of the claim.
 fn lot(world: &World, claim: u32) -> Building {
-    buildings::lot_of(&world.terrain, claim).expect("every claim has a lot").clone()
+    buildings::lot_of(&world.terrain, claim, Team::Blue).expect("every claim has a lot").clone()
 }
 
 fn is_upgrade(button: &Button) -> bool {
@@ -35,27 +36,64 @@ fn red_on(world: &mut World, at: Vec2) -> u32 {
 }
 
 #[test]
-fn every_claim_but_the_middle_has_a_lot_of_its_own_beside_it_on_solid_ground() {
+fn every_claim_has_a_lot_of_its_own_beside_it_on_solid_ground_and_the_middle_one_a_side() {
     let world = common::world("match");
     let middle = claim_near(&world, vec2(800.0, 480.0));
-    assert!(buildings::lot_of(&world.terrain, middle).is_none(), "the middle claim has no lot");
     let mut lots = Vec::new();
-    for claim in world.terrain.claims.iter().filter(|claim| claim.id != middle) {
-        let lot = lot(&world, claim.id);
-        assert_eq!(lot.stage, Stage::Lot);
-        assert!(lot.pos.distance(claim.pos) < 48.0, "claim {}'s lot is {} off", claim.id, lot.pos.distance(claim.pos));
-        assert!(!world.terrain.open(lot.pos) && !world.terrain.open(lot.rect().pos() + vec2(1.0, 1.0)));
-        // Clear of the ring, where men stand to take it.
-        assert!(!economy::inside(claim, lot.nearest(claim.pos), world.tuning.economy.claim_radius - 4.0));
-        assert!(!lots.contains(&lot.id));
-        lots.push(lot.id);
-        // Red's are the twins of blue's.
-        let twin = claim_near(&world, rts::view::mirror(claim.pos));
-        assert!(self::lot(&world, twin).pos.distance(rts::view::mirror(lot.pos)) < 0.5);
+    for claim in &world.terrain.claims {
+        for team in [Team::Blue, Team::Red] {
+            let lot = buildings::lot_of(&world.terrain, claim.id, team).expect("every claim has a lot").clone();
+            assert_eq!(lot.stage, Stage::Lot);
+            assert!(lot.pos.distance(claim.pos) < 48.0, "claim {}'s lot is {} off", claim.id, lot.pos.distance(claim.pos));
+            assert!(!world.terrain.open(lot.pos) && !world.terrain.open(lot.rect().pos() + vec2(1.0, 1.0)));
+            // Clear of the ring, where men stand to take it.
+            assert!(!economy::inside(claim, lot.nearest(claim.pos), world.tuning.economy.claim_radius - 4.0));
+            if !lots.contains(&lot.id) {
+                lots.push(lot.id);
+            }
+            // Red's are the twins of blue's; of the middle claim's, each side's on its half.
+            let twin = claim_near(&world, rts::view::mirror(claim.pos));
+            let twin = buildings::lot_of(&world.terrain, twin, team.other()).unwrap();
+            assert!(twin.pos.distance(rts::view::mirror(lot.pos)) < 0.5);
+            if claim.id == middle {
+                assert_eq!(lot.team, team);
+                assert_eq!(lot.pos.x < claim.pos.x, team == Team::Blue, "{team:?}'s lot of the middle claim");
+            }
+        }
     }
-    assert_eq!(lots.len(), 6);
+    assert_eq!(lots.len(), 8);
+    assert_eq!(buildings::lots(&world.terrain, middle).count(), 2);
     // None of them is a fort's: the fort's buttons and `of` never see them.
     assert!(Kind::FORT.iter().all(|kind| buildings::of(&world.terrain, Team::Blue, *kind).unwrap().claim.is_none()));
+}
+
+#[test]
+fn each_side_upgrades_the_middle_claim_on_its_own_lot_and_loses_it_with_the_claim() {
+    let mut world = common::world("match");
+    let bt = world.tuning.buildings.clone();
+    let middle = claim_near(&world, vec2(800.0, 480.0));
+    world.squads.clear();
+    world.ai.sides.iter_mut().for_each(|side| side.on = false);
+    world.economy.money = [1000, 1000];
+    let claim = world.terrain.claims.iter_mut().find(|c| c.id == middle).unwrap();
+    claim.owner = Some(Team::Blue);
+    claim.held = bt.hold_steps;
+    let mut events = Vec::new();
+    assert!(buildings::upgrade(&mut world, Team::Blue, middle, Kind::Hotel, &mut events));
+    let blue = buildings::lot_of(&world.terrain, middle, Team::Blue).unwrap().clone();
+    assert!(blue.up() && blue.pos.x < 800.0, "blue's hotel goes up on its own half");
+    assert!(!buildings::upgrade(&mut world, Team::Red, middle, Kind::Mill, &mut events), "red does not hold it");
+    // Red takes it: blue's hotel burns, and red builds on its own lot.
+    world.spawn(Team::Red, squads::Kind::Pistolero, vec2(800.0, 480.0));
+    let take = world.tuning.economy.take_steps;
+    steps(&mut world, Input::NONE, take + 2);
+    assert_eq!(world.terrain.claims.iter().find(|c| c.id == middle).unwrap().owner, Some(Team::Red));
+    assert_eq!(lot(&world, middle).stage, Stage::Ruin);
+    world.terrain.claims.iter_mut().find(|c| c.id == middle).unwrap().held = bt.hold_steps;
+    assert!(buildings::upgrade(&mut world, Team::Red, middle, Kind::Mill, &mut events));
+    let red = buildings::lot_of(&world.terrain, middle, Team::Red).unwrap();
+    assert!(red.up() && red.pos.x > 800.0 && red.team == Team::Red);
+    world.check_invariants().unwrap();
 }
 
 #[test]
@@ -151,7 +189,8 @@ fn with_its_claim_selected_a_hotel_recruits_out_of_its_door() {
     click(&mut world, p, false);
     assert_eq!(world.controls[0].claim, Some(id));
     let button = hud::button(&world, 0, Action::Recruit { kind: squads::Kind::Pistolero });
-    let events = press(&mut world, &button);
+    let mut events = press(&mut world, &button);
+    events.extend(common::trained(&mut world));
     let recruit = events.iter().find_map(|e| match e {
         Event::Recruited { squad, team: Team::Blue, .. } => Some(*squad),
         _ => None,
@@ -162,7 +201,14 @@ fn with_its_claim_selected_a_hotel_recruits_out_of_its_door() {
     world.controls[0].claim = None;
     world.economy.money[Team::Blue.index()] = 500;
     let mut events = Vec::new();
-    let gate = economy::recruit(&mut world, Team::Blue, squads::Kind::Pistolero, &mut events).unwrap();
+    assert!(economy::recruit(&mut world, Team::Blue, squads::Kind::Pistolero, &mut events));
+    let gate = common::trained(&mut world)
+        .iter()
+        .find_map(|e| match e {
+            Event::Recruited { squad, team: Team::Blue, .. } => Some(*squad),
+            _ => None,
+        })
+        .expect("out of the gate");
     assert!(world.squad(gate).unwrap().pos.distance(world.terrain.fort(Team::Blue).gate()) < 20.0);
 }
 
@@ -223,7 +269,8 @@ fn red_upgrades_its_claims_by_its_plan_and_recruits_at_its_hotel() {
     let first = plan.iter().position(|step| *step == Step::Recruit(squads::Kind::Pistolero)).unwrap();
     world.ai.sides[Team::Red.index()].next = first;
     world.economy.money[Team::Red.index()] = 1000;
-    let events = steps(&mut world, Input::NONE, 31);
+    let train = buildings::train_steps(&world, Team::Red, squads::Kind::Pistolero);
+    let events = steps(&mut world, Input::NONE, 31 + train);
     let recruit = events.iter().find_map(|e| match e {
         Event::Recruited { squad, team: Team::Red, .. } => Some(*squad),
         _ => None,
@@ -258,4 +305,55 @@ fn upgrading_passes_the_determinism_restore_and_per_step_checks() {
     assert!(buildings::upgraded(&end.terrain, red, Kind::Hotel), "red's hotel went up");
     assert_eq!(end.controls[0].claim, Some(claim_near(end, NEAR_GOLD)));
     assert_eq!(end.squads_of(Team::Blue).count(), 2);
+}
+
+#[test]
+fn a_hotel_trains_beside_the_gate_hands_its_recruits_to_the_gate_when_lost_and_mends_men() {
+    let mut world = common::world("upgrades");
+    world.squads.clear();
+    world.economy.money[Team::Blue.index()] = 2000;
+    let depot = claim_near(&world, DEPOT);
+    let hotel = buildings::hotel(&world.terrain, Team::Blue, depot).expect("blue's hotel").clone();
+    let mut events = Vec::new();
+    let kind = squads::Kind::Pistolero;
+    assert!(economy::recruit_at(&mut world, Team::Blue, kind, Some(depot), &mut events));
+    assert!(economy::recruit_at(&mut world, Team::Blue, kind, None, &mut events));
+    // Two doors, two at once.
+    let train = buildings::train_steps(&world, Team::Blue, kind);
+    let out = steps(&mut world, Input::NONE, train);
+    assert_eq!(out.iter().filter(|e| matches!(e, Event::Recruited { team: Team::Blue, .. })).count(), 2);
+    // A man short by the hotel gets him back from its door.
+    let id = world.squads_of(Team::Blue).find(|s| s.pos.distance(hotel.pos) < 60.0).expect("out of the hotel").id;
+    let squad = world.squads.iter_mut().find(|s| s.id == id).unwrap();
+    squad.men.pop();
+    squad.orders.clear();
+    let mend = buildings::mend_every(&world.terrain, Team::Blue, &world.tuning);
+    let events = steps(&mut world, Input::NONE, mend + 1);
+    assert!(events.iter().any(|e| matches!(e, Event::Reinforced { squad, .. } if *squad == id)));
+    let mut events = Vec::new();
+    assert_eq!(world.squad(id).unwrap().men.len(), 5);
+    // The hotel burnt, a recruit paid for there comes out of the gate.
+    assert!(economy::recruit_at(&mut world, Team::Blue, kind, Some(depot), &mut events));
+    world.terrain.buildings.iter_mut().find(|b| b.id == hotel.id).unwrap().hp = 0.0;
+    let out = common::trained(&mut world);
+    let recruit = out.iter().find_map(|e| match e {
+        Event::Recruited { squad, team: Team::Blue, .. } => Some(*squad),
+        _ => None,
+    });
+    let gate = world.terrain.fort(Team::Blue).gate();
+    assert!(world.squad(recruit.expect("recruited")).unwrap().pos.distance(gate) < 30.0);
+}
+
+#[test]
+fn no_cover_stands_behind_a_claim_s_upgrade() {
+    // An upgrade's sprite is 40 wide and stands 34 over its lot's middle; a
+    // barrel behind it, drawn first, was hidden and still gave cover. A
+    // barrel's box reaches 4 about its middle.
+    let world = common::world("match");
+    for lot in world.terrain.buildings.iter().filter(|b| b.claim.is_some()) {
+        let behind = |p: Vec2| (p.x - lot.pos.x).abs() < 24.0 && (-38.0..0.0).contains(&(p.y - lot.pos.y));
+        for cover in &world.terrain.cover {
+            assert!(!behind(cover.pos), "{:?} at {:?} stands behind the lot at {:?}", cover.kind, cover.pos, lot.pos);
+        }
+    }
 }

@@ -309,6 +309,9 @@ pub fn step(squads: &mut [Squad], terrain: &Terrain, arms: &[SquadsTuning; 2]) {
         };
         if let Some(from) = kite {
             squad.moving = back_off(&mut squad.pos, from, kt.speed * DT, terrain);
+        } else if dest.is_none() && squad.orders.is_empty() {
+            // Not walking: it still fires as it steps aside.
+            make_room(squad, &seen, terrain);
         }
         if let Some(dest) = dest {
             let stale =
@@ -361,6 +364,52 @@ pub fn step(squads: &mut [Squad], terrain: &Terrain, arms: &[SquadsTuning; 2]) {
             } else {
                 man.walk = 0;
             }
+        }
+    }
+}
+
+/// Closer than this, two squads of a side standing with no orders step apart.
+pub const APART: f32 = 12.0;
+/// Pixels a second a squad steps aside to make room.
+const ROOM_SPEED: f32 = 12.0;
+
+/// A squad with no orders standing within `APART` of another of its side that
+/// has none either steps away from it, its post with it: squads sent to one
+/// spot, or come to it on their own, do not stand on each other. Of two on the
+/// very same spot, the later raised steps aside.
+fn make_room(squad: &mut Squad, seen: &[Seen], terrain: &Terrain) {
+    let mut away = Vec2::ZERO;
+    for other in seen.iter().filter(|o| o.id != squad.id && o.team == squad.team && !o.busy) {
+        let d = squad.pos - other.pos;
+        let length = d.length();
+        if length >= APART {
+            continue;
+        }
+        let push = if length > 0.01 {
+            d / length
+        } else if squad.id > other.id {
+            vec2(squad.team.sign(), 0.0)
+        } else {
+            continue;
+        };
+        away += push * (APART - length) / APART;
+    }
+    let way = away.normalized();
+    if way == Vec2::ZERO {
+        return;
+    }
+    let step = ROOM_SPEED * DT;
+    // Straight away, or aslant when rock is there.
+    for turn in [0.0f32, 0.8, -0.8, 1.6, -1.6] {
+        let (sin, cos) = trig::sin_cos(turn);
+        let dir = vec2(way.x * cos - way.y * sin, way.x * sin + way.y * cos);
+        let to = squad.pos + dir * step;
+        if terrain.open(to) && terrain.open(squad.pos + dir * 6.0) {
+            squad.pos = to;
+            if squad.post.is_some() {
+                squad.post = Some(to);
+            }
+            return;
         }
     }
 }

@@ -233,8 +233,8 @@ pub struct Terrain {
 impl Terrain {
     /// The map's spawns made into cover, claims, forts and the forts' lots, then
     /// the claims' lots, ids from `ids`. A fort's lot is its side's by the half
-    /// of the map it is on; a claim's lot is the one nearest it, but the middle
-    /// claim has none.
+    /// of the map it is on; a claim's lot is the one nearest it, and the middle
+    /// claim has two, one on each half, its side's.
     pub fn new(map: Map, ids: &mut Ids, tuning: &CoverTuning, fort_hp: f32) -> Terrain {
         let mut cover = Vec::new();
         let mut claims = Vec::new();
@@ -275,12 +275,19 @@ impl Terrain {
                 other => panic!("world.map: spawn `{other}` at {} is no kind the game knows", spawn.cell),
             }
         }
-        // Each claim's lot is the one nearest it, if one is by it.
+        // Each claim's lot is the one nearest it, if one is by it; the middle
+        // claim has one on each side's half, that side's.
         for claim in &claims {
-            let nearest = upgrades.iter().copied().min_by(|a, b| a.distance(claim.pos).total_cmp(&b.distance(claim.pos)));
-            let Some(pos) = nearest.filter(|pos| pos.distance(claim.pos) < 2.0 * LOT) else { continue };
-            let (team, kind) = (Team::Blue, buildings::Kind::Mill);
-            buildings.push(Building { id: ids.next_id(), team, kind, pos, hp: 0.0, stage: Stage::Lot, claim: Some(claim.id), bought: Vec::new() });
+            let mut by: Vec<Vec2> = upgrades.iter().copied().filter(|pos| pos.distance(claim.pos) < 2.0 * LOT).collect();
+            by.sort_by(|a, b| a.distance(claim.pos).total_cmp(&b.distance(claim.pos)).then(a.x.total_cmp(&b.x)));
+            if !claim.middle() {
+                by.truncate(1);
+            }
+            for pos in by {
+                let team = if pos.x < WORLD_W / 2.0 { Team::Blue } else { Team::Red };
+                let kind = buildings::Kind::Mill;
+                buildings.push(Building { id: ids.next_id(), team, kind, pos, hp: 0.0, stage: Stage::Lot, claim: Some(claim.id), bought: Vec::new() });
+            }
         }
         Terrain { map, cover, claims, forts, buildings }
     }

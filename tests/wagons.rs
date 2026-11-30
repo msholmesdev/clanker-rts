@@ -276,14 +276,15 @@ fn wagons_are_recruited_from_the_panel_and_shown_by_their_hit_points() {
     world.economy.money[0] = 500;
     let button = hud::button(&world, 0, Action::Recruit { kind: Kind::Gunner });
     let c = button.rect.center();
-    let events = click(&mut world, (c.x as i32, c.y as i32), false);
+    let mut events = click(&mut world, (c.x as i32, c.y as i32), false);
+    assert_eq!(world.economy.money(Team::Blue), 300);
+    events.extend(common::trained(&mut world));
     let Some(Event::Recruited { squad: id, kind: Kind::Gunner, .. }) =
-        events.iter().find(|event| matches!(event, Event::Recruited { .. }))
+        events.iter().find(|event| matches!(event, Event::Recruited { team: Team::Blue, .. }))
     else {
         panic!("no gun wagon recruited: {events:?}")
     };
     let id = *id;
-    assert_eq!(world.economy.money(Team::Blue), 300);
     let squad = world.squad(id).unwrap();
     let hp = world.tuning.squads.gunner.hp;
     assert_eq!((squad.men.len(), squad.men[0].hp), (1, hp));

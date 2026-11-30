@@ -96,7 +96,7 @@ pub fn draw_dust(d: &mut DrawList, wagons: &Wagons, clock: u32) {
     }
 }
 
-const SELECTED: Color = Color::hex(0xe8f070);
+const SELECTED: Color = Color::hex(0xfff0a0);
 
 /// Corners round a selected wagon.
 pub fn draw_selected(d: &mut DrawList, squad: &Squad) {
