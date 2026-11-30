@@ -4,9 +4,10 @@
 
 Written by session 10, 2026-11-29. Read this first, then the milestone in hand.
 
-- **M9, claim upgrades**, is done (see "M9 as built" at the end): every milestone the owner has asked for is built. Next is what the owner finds when they play, and the open items of M9, first the computer's red edge in self-play.
+- **M9, claim upgrades**, is done (see "M9 as built" at the end): every milestone the owner has asked for is built. Next is what the owner finds when they play, and the open items of M9.
 - Shop upgrades (session 12, 2026-11-29, at the owner's word, "upgrades to each shop we unlock"): see "Shop upgrades as built" at the end. Two a building by the fort, bought with the shop selected (a click on it), coming in 10 s, lost when the shop burns. The owner has not played them; the costs and numbers are first guesses.
 - Tooltips (session 11, 2026-11-29, at the owner's word): the panel button under the pointer shows a box over the view above it, `src/tooltips.rs`: the building, upgrade, kind of squad or order, its cost (red when short), what it does with the tuning's numbers, and a status line, green when it can be had, gold while it goes up, red with why not (money short by how much, the buildings it needs, the seconds left to hold the claim, the upgrade already on the lot). Only in play, not while a box is dragged; no hover delay. The 8x8 font is the engine's only one, so a line is at most about 35 characters. `tests/tooltips.rs`.
+- The middle claim's tailings (session 13, 2026-11-29): red's edge in self-play was the middle claim. It is its own twin, but only its mine, at its back, was solid, so red came at it round a building and blue over open ground. A heap of tailings in front of it (`terrain::TAILINGS`, `Claim::middle`, `tailings` in `claims.sprites`, from `make_buildings.py`) stands on the twins of the mine's cells (`make_map.py`), and `tests/economy.rs` checks the cells by it are point-symmetric. Self-play over seeds 1 to 60 went from blue 21, red 39 to blue 30, red 30, the median match 14156 frames. Making the other claims' cells twins as well gave no more (21 to 19 over 40 seeds), so they still stand at the back of each claim.
 - M6 to M8 are done (see their "as built"). The owner has not played or listened to M6, M7, M8 or M9 yet.
 - M1 to M5 are done: see "M1 as built" to "M5 as built" below for what each left and how it is checked.
 - Known wrong or thin: see "Open" at the end of each "as built".
@@ -351,7 +352,7 @@ Session 10, 2026-11-29. `cargo test` (104 tests, and the three ignored) and `car
 
 Open:
 
-- The computer's red edge with upgrades in self-play, above: not found. The claims' buildings are not twins (each stands at the back of its claim), which is the map's one asymmetry left; it may be that.
+- The computer's red edge with upgrades in self-play, above: found and mended in session 13, the middle claim's tailings (see the status). The side claims' buildings are still not twins, which self-play does not feel.
 - The owner has not played or heard any of M6 to M9; the costs, `hold_steps` and `mill_pay` are first guesses.
 - A barrel by each claim's lot stands behind the upgrade's sprite, hidden, and still gives cover.
 - Men do not come back by a hotel, only by the fort.

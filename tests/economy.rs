@@ -258,3 +258,46 @@ fn a_squad_away_from_its_fort_gets_no_men_back() {
     assert!(!events.iter().any(|event| matches!(event, Event::Reinforced { .. })));
     assert!(world.economy.money.iter().zip(money).all(|(now, then)| *now >= then));
 }
+
+#[test]
+fn the_middle_claim_is_as_open_from_the_south_as_from_the_north_and_shows_its_tailings() {
+    // The middle claim is its own twin and both sides fight for it. Its mine,
+    // at the back, is solid; with nothing in front, red came at it round one
+    // building and blue across open ground, and red won two self-play matches
+    // in three. The tailings in front are the mine's cells' twins.
+    let world = common::world("match");
+    let middles: Vec<_> = world.terrain.claims.iter().filter(|claim| claim.middle()).collect();
+    assert_eq!(middles.len(), 1, "one middle claim");
+    let middle = middles[0];
+    assert_eq!(middle.pos, vec2(800.0, 480.0));
+    let mut solid = 0;
+    for dr in -8..8 {
+        for dc in -8..8 {
+            let p = middle.pos + vec2((dc as f32 + 0.5) * 8.0, (dr as f32 + 0.5) * 8.0);
+            let twin = rts::view::mirror(p);
+            assert_eq!(world.terrain.open(p), world.terrain.open(twin), "{p:?} and its twin {twin:?}");
+            solid += usize::from(!world.terrain.open(p));
+        }
+    }
+    assert!(solid >= 16, "{solid} solid cells by the middle claim: the mine and the tailings");
+    for (below, above) in [(16.0, -16.0), (8.0, -8.0)] {
+        assert!(!world.terrain.open(middle.pos + vec2(0.0, below + 4.0)), "the tailings are not solid");
+        assert!(!world.terrain.open(middle.pos + vec2(0.0, above - 4.0)), "the mine is not solid");
+    }
+
+    let mut list = DrawList::new();
+    world.draw(&mut list);
+    let commands = list.commands();
+    let tagged = |i: &usize, kind: &str| commands[*i].tag.is_some_and(|t| t.kind == kind && t.id == middle.id);
+    let heap = (0..commands.len())
+        .find(|i| tagged(i, "claim") && matches!(commands[*i].op, Op::Sprite { name: "tailings", pos, .. } if pos == middle.pos))
+        .expect("the tailings are drawn on the middle claim");
+    let ring = (0..commands.len()).find(|i| tagged(i, "ring")).expect("the ring is drawn");
+    assert!(heap < ring, "the ring is under the tailings");
+    assert!(
+        commands.iter().any(|c| matches!(c.op, Op::Sprite { name: "tailings_shadow", .. }) && c.blend == Blend::Darker),
+        "the tailings cast no shadow"
+    );
+    let others = commands.iter().filter(|c| matches!(c.op, Op::Sprite { name: "tailings", .. })).count();
+    assert_eq!(others, 1, "only the middle claim has tailings");
+}

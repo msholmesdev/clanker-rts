@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::buildings::{self, Building, Stage};
 use crate::control::spread;
 use crate::squads::{Kind, Man, Order, Squad, SquadsTuning, Team};
-use crate::terrain::{Claim, ClaimKind, Terrain};
+use crate::terrain::{self, Claim, ClaimKind, Terrain};
 use crate::{Event, Tuning, World};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -291,6 +291,10 @@ pub fn draw_claims(d: &mut DrawList, terrain: &Terrain, tuning: &Tuning, tick: u
     for claim in &terrain.claims {
         let base = claim.owner.map_or(NEUTRAL, Team::color);
         let radius = tuning.claim_radius;
+        // The middle claim's tailings, low in front of it, under its ring.
+        if claim.middle() {
+            d.sprite(terrain::TAILINGS, claim.pos).tag("claim", claim.id);
+        }
         match claim.taker {
             Some(team) if claim.progress > 0 => {
                 let filled = (claim.progress as usize * RING.len()).div_ceil(tuning.take_steps.max(1) as usize);
