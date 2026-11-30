@@ -6,7 +6,7 @@ Claim Jumpers, a real-time strategy game in the Old West, on Clanker Engine, a 2
 
 - Clanker Engine, at `../clanker-engine`, used by path. Its guide, `../clanker-engine/docs/guide.md`, is how to make a game with it: read it first. The reference docs it links, and the source of its crates, are there too. Nothing else in that repository is about making a game.
 - `cargo sim`, `cargo play` and `cargo ship`, the engine's tools for this game, in `tools/`.
-- `Cargo.toml` pins the engine's commit in `[workspace.metadata.engine] rev`, and `.github/workflows/ship.yml` builds the game on GitHub for every system from it.
+- `Cargo.toml` pins the engine's commit in `[workspace.metadata.engine] rev`, and `.github/workflows/ship.yml` builds the game on GitHub for Windows, Linux and the browser from it.
 - Rust 1.99.0, pinned by `rust-toolchain.toml`.
 - No other crates in the game: a test fails if `[dependencies]` holds anything but `engine` and `serde`.
 

@@ -1,6 +1,8 @@
-# Builds the game for Windows, macOS, Linux and the browser, and on a tag v*
-# attaches the four zips to a GitHub release (A99 of the engine). Run it by hand
-# from the Actions tab to get the zips as artifacts without a release.
+# Builds the game for Windows, Linux and the browser, and on a tag v* attaches
+# the three zips to a GitHub release (A99 of the engine). Run it by hand from the
+# Actions tab to get the zips as artifacts without a release. macOS was left out
+# on 2026-11-29 to save Actions minutes; it is one matrix line to restore,
+# `{ os: macos-latest, what: native }`.
 #
 # The engine is checked out beside the game at the commit Cargo.toml pins in
 # [workspace.metadata.engine] rev, which `cargo ship pin` writes. That commit has
@@ -20,7 +22,6 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, what: native }
-          - { os: macos-latest, what: native }
           - { os: ubuntu-latest, what: native }
           - { os: ubuntu-latest, what: web }
     runs-on: ${{ matrix.os }}
