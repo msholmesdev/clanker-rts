@@ -140,13 +140,19 @@ for kind, c, r in CLAIMS:
 
 # The claims' buildings stand at the back of their rings, and are solid: two
 # rows of cells behind the claim's 2x2, as wide as the building's walls. Every
-# claim's is behind it, so a twin's is not the cells' twin.
+# claim's is behind it, so a twin's is not the cells' twin. The middle claim is
+# its own twin, and both sides fight for it: its mine's cells have their twins
+# in front of it, under the heap of tailings the game draws there, so it is as
+# hard to come at from the south as from the north. With the mine alone, red,
+# coming from the north, won two self-play matches in three.
 FOOT = {"gold": range(-1, 3), "water": range(-1, 3), "depot": range(-2, 4)}
 for kind, c, r in CLAIMS:
     for cc, rr in {(c, r), (W - 2 - c, H - 2 - r)}:
         for dc in FOOT[kind]:
             for dr in (-2, -1):
                 put(cc + dc, rr + dr, "B")
+                if (cc, rr) == (W - 2 - cc, H - 2 - rr):
+                    put(W - 1 - cc - dc, H - 1 - rr - dr, "B")
 
 # Each claim's lot for its upgrade, 3x3 solid cells beside its ring on the side
 # of its half's fort, level with it, the spawn `upgrade` on its top-left: the

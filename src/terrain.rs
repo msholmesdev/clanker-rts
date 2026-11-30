@@ -145,6 +145,18 @@ pub struct Claim {
     pub held: u32,
 }
 
+impl Claim {
+    /// Whether it is the middle claim, its own twin, which both sides fight
+    /// for. Its mine's solid cells have their twins in front of it, under its
+    /// tailings (`TAILINGS`), so it is as hard to come at from either side.
+    pub fn middle(&self) -> bool {
+        crate::view::mirror(self.pos) == self.pos
+    }
+}
+
+/// The middle claim's heap of tailings, drawn on its claim's middle.
+pub const TAILINGS: &str = "tailings";
+
 /// The side of a fort, in pixels: its 6×6 cells.
 pub const FORT_SIZE: f32 = 48.0;
 
@@ -439,6 +451,9 @@ impl Terrain {
         }
         for claim in &self.claims {
             d.sprite(claim.kind.shadow(), claim.pos + SHADOW_AT).blend(Blend::Darker).tag("shadow", claim.id);
+            if claim.middle() {
+                d.sprite("tailings_shadow", claim.pos + SHADOW_AT).blend(Blend::Darker).tag("shadow", claim.id);
+            }
         }
         // By the foot of each, so what is nearer the bottom is in front.
         let mut stand: Vec<(f32, Option<&Fort>, Option<&Building>)> =

@@ -23,6 +23,8 @@ wall shows its face, standing up from where it is on the ground.
   ring, its origin below it on the claim's middle, so men on the claim stand in
   front of it. `FLAGS` prints where each claim's flag goes, for
   `ClaimKind::flag`.
+- `tailings`, the middle claim's dump, a low heap on the solid cells in front
+  of its ring, the twins of its mine's: the middle claim is its own twin.
 """
 
 import random
@@ -402,6 +404,52 @@ def gold_claim():
         c.px(x, 29, "k")
     for x, y in ((8, 14), (9, 15), (31, 12), (30, 13), (11, 8)):
         c.px(x, y, "y")
+    return c.rows()
+
+
+def tailings():
+    """The middle mine's dump, in front of its claim: a low heap of waste
+    rock on the map's 4x2 solid cells there, the rails from the adit run out
+    onto it, a cart tipped at their end. 36x26, its origin on the claim's
+    middle, the heap's foot 23 below it."""
+    c = Canvas(36, 26)
+    rng = random.Random(11)
+    for y in range(8, 26):
+        for x in range(0, 36):
+            dx, dy = (x - 17.5) / 17.5, (y - 18.0) / 9.5
+            d = dx * dx + dy * dy
+            if d > 1.0 - 0.1 * rng.random() or y > 24:
+                continue
+            # Lit from the top left, as the knoll it was dug from.
+            lit = -0.6 * dx - dy
+            ch = "Q" if lit > 0.55 else "R" if lit < -0.45 else "r"
+            if rng.random() < 0.16:
+                ch = rng.choice("gQRG")
+            c.px(x, y, ch)
+    # Where the heap meets the ground, dark.
+    for x in range(36):
+        if c.get(x, 24) != ".":
+            c.px(x, 24, "W")
+    # Spill down the front from the cart: grey stone among the rock.
+    for x, y in ((19, 15), (20, 17), (18, 18), (21, 19), (19, 20), (22, 21), (20, 22)):
+        c.px(x, y, rng.choice("gL"))
+    # The rails, on ties, onto the heap's top, and their stop block.
+    for y in range(2, 13):
+        if y % 2 == 0:
+            for x in range(13, 22):
+                c.px(x, y, "W")
+        c.px(14, y, "g")
+        c.px(20, y, "g")
+    for x in range(14, 21):
+        c.px(x, 12, "o")
+    # The cart, tipped forward over the stop, its load out.
+    for y in range(9, 13):
+        for x in range(15, 20):
+            c.px(x, y, "G" if y > 9 else "g")
+    c.px(14, 12, "k")
+    c.px(20, 12, "k")
+    for x, y in ((16, 13), (18, 14), (17, 15)):
+        c.px(x, y, "g")
     return c.rows()
 
 
@@ -1177,6 +1225,10 @@ for name, origin, frame in (
 ):
     claims += sprite(name, origin, [frame])
     shadow_file += sprite(name + "_shadow", origin, shadow([frame]))
+claims.append("\n# The middle claim's tailings, in front of it: `terrain::TAILINGS`.\n")
+heap = tailings()
+claims += sprite("tailings", (18, 1), [heap])
+shadow_file += sprite("tailings_shadow", (18, 1), shadow([heap]))
 claims.append("""
 sprite flag
 origin 0 8
