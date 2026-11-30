@@ -131,13 +131,19 @@ pub fn army(world: &World, team: Team) -> f32 {
     world.squads_of(team).map(|squad| worth(world, squad)).sum()
 }
 
-/// Each side the computer plays thinks on its step: red on the multiples of
-/// `think_every` of the clock, blue half way between.
+/// Each side the computer plays thinks on the multiples of `think_every` of
+/// the clock, both on the same step, red first on one and blue on the next.
+/// When blue thought half way between, it recruited, built and set out first
+/// in self-play, and won two matches in three; red did as well when it was
+/// first.
 pub fn step(world: &mut World, events: &mut Vec<Event>) {
     let every = world.tuning.ai.think_every.max(1);
-    for team in [Team::Red, Team::Blue] {
-        let offset = if team == Team::Red { 0 } else { every / 2 };
-        if world.ai.side(team).on && world.clock % every == offset {
+    if !world.clock.is_multiple_of(every) {
+        return;
+    }
+    let order = if (world.clock / every).is_multiple_of(2) { [Team::Red, Team::Blue] } else { [Team::Blue, Team::Red] };
+    for team in order {
+        if world.ai.side(team).on {
             think(world, team, events);
         }
     }

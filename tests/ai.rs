@@ -294,3 +294,50 @@ fn an_attacker_by_an_enemy_building_with_no_squad_near_burns_it() {
     ai::think(&mut world, Team::Red, &mut events);
     assert_eq!(world.squad(red).unwrap().orders, [Order::Siege { fort: Team::Blue }]);
 }
+
+#[test]
+fn both_minds_think_on_the_same_step_so_neither_sets_out_first() {
+    // When blue thought half way between red's thoughts, it recruited, built
+    // and set out first in self-play, and won two matches in three; red did as
+    // well when it was first.
+    let mut world = a_match(1, true);
+    let mut first = [None, None];
+    for frame in 0..200u32 {
+        for event in common::step(&mut world, Input::NONE) {
+            if let Event::Recruited { team, .. } = event {
+                first[team.index()].get_or_insert(frame);
+            }
+        }
+    }
+    assert!(first[0].is_some(), "blue recruited nothing");
+    assert_eq!(first[0], first[1], "blue's first recruit and red's");
+    // The twin squads stand as twins when they set out.
+    common::steps(&mut world, Input::NONE, 120);
+    for blue in world.squads_of(Team::Blue) {
+        let twin = rts::view::mirror(blue.pos);
+        assert!(
+            world.squads_of(Team::Red).any(|red| red.pos.distance(twin) < 8.0),
+            "no red squad by the twin of blue's at {:?}",
+            blue.pos
+        );
+    }
+}
+
+#[test]
+fn red_s_formation_and_rally_spots_are_blue_s_twins() {
+    use rts::control::spread;
+    use rts::squads::slot;
+    let world = a_match(1, false);
+    for n in 1..=6 {
+        for i in 0..n {
+            assert_eq!(slot(i, n, 7.0, Team::Red), -slot(i, n, 7.0, Team::Blue), "man {i} of {n}");
+        }
+    }
+    let gate = world.terrain.fort(Team::Blue).gate() + vec2(36.0, 0.0);
+    let blue = spread(gate, 9, Team::Blue, &world.terrain);
+    let red = spread(rts::view::mirror(gate), 9, Team::Red, &world.terrain);
+    for (b, r) in blue.iter().zip(&red) {
+        assert!(world.terrain.open(*b), "{b:?} is not open");
+        assert_eq!(*r, rts::view::mirror(*b), "red's spot and the twin of blue's");
+    }
+}

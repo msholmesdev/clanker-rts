@@ -54,7 +54,7 @@ fn men_stand_in_their_places_once_the_squad_stops() {
     let squad = &world.squads[0];
     let n = squad.men.len();
     for (i, man) in squad.men.iter().enumerate() {
-        let place = squad.pos + slot(i, n, world.tuning.squads.spacing);
+        let place = squad.pos + slot(i, n, world.tuning.squads.spacing, squad.team);
         assert!(man.pos.distance(place) < 0.5, "man {i} at {:?}, his place {place:?}", man.pos);
         assert_eq!(man.walk, 0, "man {i} still walks");
     }

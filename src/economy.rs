@@ -209,7 +209,7 @@ pub fn recruit_at(world: &mut World, team: Team, kind: Kind, hotel: Option<u32>,
         None => (fort.gate() + fort.out() * (spacing + 1.0), fort.out()),
     };
     // The free spots 36 out of the gate, or the door.
-    let spots = spread(start + out * (35.0 - spacing), 9, &world.terrain);
+    let spots = spread(start + out * (35.0 - spacing), 9, team, &world.terrain);
     // The first spot no squad of its side stands on or is walking to.
     let taken = |p: Vec2| {
         world.squads_of(team).any(|squad| {

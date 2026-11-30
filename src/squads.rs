@@ -116,7 +116,7 @@ impl Squad {
     pub fn new(id: u32, team: Team, kind: Kind, pos: Vec2, tuning: &SquadsTuning) -> Squad {
         let kt = tuning.of(kind);
         let n = kt.men as usize;
-        let men = (0..n).map(|i| Man::new(pos + slot(i, n, tuning.spacing), kt.hp, team)).collect();
+        let men = (0..n).map(|i| Man::new(pos + slot(i, n, tuning.spacing, team), kt.hp, team)).collect();
         Squad {
             id,
             team,
@@ -177,9 +177,9 @@ impl Squad {
     }
 }
 
-/// Where man `i` of `n` stands from the squad's middle: rows of three, every
-/// other row set half a place across.
-pub fn slot(i: usize, n: usize, spacing: f32) -> Vec2 {
+/// Where man `i` of `n` of `team` stands from the squad's middle: rows of
+/// three, every other row set half a place across; red's the twin of blue's.
+pub fn slot(i: usize, n: usize, spacing: f32, team: Team) -> Vec2 {
     let per_row = if n <= 4 { 2 } else { 3 };
     let rows = n.div_ceil(per_row);
     let row = i / per_row;
@@ -187,7 +187,7 @@ pub fn slot(i: usize, n: usize, spacing: f32) -> Vec2 {
     let col = i % per_row;
     let x = (col as f32 - (in_row as f32 - 1.0) / 2.0) * spacing + if row % 2 == 1 { spacing / 4.0 } else { 0.0 };
     let y = (row as f32 - (rows as f32 - 1.0) / 2.0) * spacing * 0.8;
-    vec2(x, y)
+    vec2(x, y) * team.sign()
 }
 
 /// Each squad's step: drop finished orders, walk the order in hand, and bring
@@ -339,7 +339,7 @@ pub fn step(squads: &mut [Squad], terrain: &Terrain, arms: &[SquadsTuning; 2]) {
         let n = squad.men.len();
         let pace = kt.speed * 1.4 * DT;
         for (i, man) in squad.men.iter_mut().enumerate() {
-            let place = squad.pos + slot(i, n, tuning.spacing);
+            let place = squad.pos + slot(i, n, tuning.spacing, squad.team);
             let to = if terrain.open(place) { place } else { squad.pos };
             let way = to - man.pos;
             let length = way.length();

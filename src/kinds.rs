@@ -22,6 +22,16 @@ impl Team {
         }
     }
 
+    /// 1 for blue and -1 for red: an offset of blue's is red's negated, as
+    /// the map's twins are, so neither side's formations or rally spots lean
+    /// toward the enemy more than the other's.
+    pub fn sign(self) -> f32 {
+        match self {
+            Team::Blue => 1.0,
+            Team::Red => -1.0,
+        }
+    }
+
     pub fn index(self) -> usize {
         match self {
             Team::Blue => 0,

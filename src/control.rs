@@ -145,16 +145,16 @@ pub fn building_at(terrain: &Terrain, p: Vec2, team: Team) -> Option<u32> {
     terrain.buildings.iter().find(|b| b.team == team && b.up() && b.rect().contains(p)).map(|b| b.id)
 }
 
-/// The spots `n` squads ordered to `p` together go to: `p`, then the places
-/// round it, nearest first.
-pub fn spread(p: Vec2, n: usize, terrain: &Terrain) -> Vec<Vec2> {
+/// The spots `n` squads of `team` ordered to `p` together go to: `p`, then
+/// the places round it, nearest first, red's the twins of blue's.
+pub fn spread(p: Vec2, n: usize, team: Team, terrain: &Terrain) -> Vec<Vec2> {
     const AROUND: [(f32, f32); 9] =
         [(0.0, 0.0), (1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0), (1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)];
     (0..n)
         .map(|i| {
             let (x, y) = AROUND[i % AROUND.len()];
             let ring = (i / AROUND.len() + 1) as f32;
-            terrain.nearest_open(p + vec2(x, y) * SPREAD * ring)
+            terrain.nearest_open(p + vec2(x, y) * SPREAD * ring * team.sign())
         })
         .collect()
 }
@@ -354,7 +354,7 @@ fn order(
             }
         }
         (None, None, None) => {
-            let spots = spread(at, chosen.len(), terrain);
+            let spots = spread(at, chosen.len(), Team::Blue, terrain);
             for (&i, to) in chosen.iter().zip(spots) {
                 squads[i].order(Order::Move { to }, queue);
             }
