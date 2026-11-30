@@ -654,20 +654,29 @@ impl Game for World {
         Ok(())
     }
 
+    /// Seat 0's sounds, blue's.
     fn sound(event: &Event) -> Option<&'static str> {
+        World::sound_seat(event, 0)
+    }
+
+    /// Every seat hears the guns, the blasts and a claim taken. A side's own
+    /// news is its seat's alone: its men under fire, its hammers, its
+    /// recruits, the other side's out of its sight. A fort's fall is the loss
+    /// for its side's seat and the win for the other's.
+    fn sound_seat(event: &Event, seat: u32) -> Option<&'static str> {
+        let me = Team::of_seat(seat as usize);
         match event {
             Event::Shot { kind: Kind::Pistolero, .. } => Some("pistol"),
             Event::Shot { kind: Kind::Rifleman, .. } => Some("rifle"),
             Event::Shot { kind: Kind::Gunner, .. } => Some("gunner"),
             Event::Shot { kind: Kind::Gatling, .. } => Some("gatling"),
             Event::Blast { .. } => Some("blast"),
-            Event::UnderFire { team: Team::Blue, .. } => Some("ricochet"),
             Event::ClaimTaken { .. } => Some("claim"),
-            Event::BuildStarted { team: Team::Blue, .. } | Event::Built { team: Team::Blue, .. } => Some("hammer"),
-            // Red's recruits are out of the player's sight.
-            Event::Recruited { team: Team::Blue, .. } => Some("recruit"),
-            Event::FortDestroyed { team: Team::Red } => Some("win"),
-            Event::FortDestroyed { team: Team::Blue } => Some("loss"),
+            Event::UnderFire { team, .. } if *team == me => Some("ricochet"),
+            Event::BuildStarted { team, .. } | Event::Built { team, .. } if *team == me => Some("hammer"),
+            Event::Recruited { team, .. } if *team == me => Some("recruit"),
+            Event::FortDestroyed { team } if *team == me => Some("loss"),
+            Event::FortDestroyed { .. } => Some("win"),
             _ => None,
         }
     }

@@ -1,6 +1,7 @@
 //! Two seats (A97's lockstep): seat 0 plays blue and seat 1 red, each with its
 //! own camera, selection, panel and previous input. Red's computer plays red
-//! until seat 1 gives any input, and then gives it over.
+//! until seat 1 gives any input, and then gives it over. Each seat hears its
+//! own side's news, and its own win or loss.
 
 mod common;
 
@@ -213,4 +214,29 @@ fn a_match_of_two_tracks_passes_the_determinism_restore_and_per_step_checks() {
     let run = Run::<World>::new(3, tuning, script);
     check_determinism(&run).expect("the same every time");
     check_restore(&run).expect("the same from a saved state");
+}
+
+#[test]
+fn each_seat_hears_the_battle_and_only_its_own_side_s_news() {
+    let blue = Team::Blue;
+    let red = Team::Red;
+    let hear = |event: Event| [World::sound_seat(&event, 0), World::sound_seat(&event, 1)];
+    // Both hear the guns, the blasts and a claim taken.
+    assert_eq!(hear(Event::Shot { squad: 1, kind: Kind::Rifleman }), [Some("rifle"); 2]);
+    assert_eq!(hear(Event::Blast { team: red, x: 0, y: 0 }), [Some("blast"); 2]);
+    assert_eq!(hear(Event::ClaimTaken { claim: 1, team: red }), [Some("claim"); 2]);
+    // A side's own news, its seat alone.
+    assert_eq!(hear(Event::UnderFire { squad: 1, team: red, x: 0, y: 0 }), [None, Some("ricochet")]);
+    assert_eq!(hear(Event::UnderFire { squad: 1, team: blue, x: 0, y: 0 }), [Some("ricochet"), None]);
+    assert_eq!(hear(Event::Recruited { squad: 1, team: red, kind: Kind::Pistolero }), [None, Some("recruit")]);
+    let building = rts::buildings::Kind::Gunsmith;
+    assert_eq!(hear(Event::Built { building: 1, team: red, kind: building }), [None, Some("hammer")]);
+    assert_eq!(hear(Event::BuildStarted { building: 1, team: blue, kind: building }), [Some("hammer"), None]);
+    // The win for one seat is the loss for the other.
+    assert_eq!(hear(Event::FortDestroyed { team: red }), [Some("win"), Some("loss")]);
+    assert_eq!(hear(Event::FortDestroyed { team: blue }), [Some("loss"), Some("win")]);
+    // Seat 0's are the game's sounds of one player.
+    for event in [Event::FortDestroyed { team: red }, Event::UnderFire { squad: 1, team: red, x: 0, y: 0 }] {
+        assert_eq!(World::sound(&event), World::sound_seat(&event, 0));
+    }
 }

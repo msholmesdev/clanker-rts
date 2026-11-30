@@ -4,7 +4,7 @@
 
 Written by session 10, 2026-11-29. Read this first, then the milestone in hand.
 
-- Multiplayer (session 14, 2026-11-29, at the owner's word, "multiplayer was added to the clanker engine, can you implement it"): two players over the engine's lockstep (A97), seat 0 blue and seat 1 red, each with its own camera, selection, groups, panel and tooltips. Red's computer plays red until seat 1 gives any input, then gives it over for good. See "Multiplayer as built" at the end, which says how to play a match. Played by two windows on this machine through a local server, untouched by a person: no desync; the owner has not played a match.
+- Multiplayer (session 14, 2026-11-29, at the owner's word, "multiplayer was added to the clanker engine, can you implement it"): two players over the engine's lockstep (A97), seat 0 blue and seat 1 red, each with its own camera, selection, groups, panel, tooltips and sounds. Red's computer plays red until seat 1 gives any input, then gives it over for good. See "Multiplayer as built" at the end, which says how to play a match. Played by two windows on this machine through a local server, untouched by a person: no desync; the owner has not played a match.
 
 - **M9, claim upgrades**, is done (see "M9 as built" at the end): every milestone the owner has asked for is built. Next is what the owner finds when they play, and the open items of M9.
 - Shop upgrades (session 12, 2026-11-29, at the owner's word, "upgrades to each shop we unlock"): see "Shop upgrades as built" at the end. Two a building by the fort, bought with the shop selected (a click on it), coming in 10 s, lost when the shop burns. The owner has not played them; the costs and numbers are first guesses.
@@ -402,13 +402,13 @@ Decided:
 - Red's camera starts at the twin of blue's view, at its own fort in a match. The end says each seat's own win or loss: "THE BLUE FORT BURNS" for red.
 - Red's panel shows red recruits: `Kind::icon` takes the team; the wagons' panel icons are `icon_gunner_blue` and `icon_gatling_blue` in `ui.sprites`, and `scripts/team_colors.py` writes their red twins in `ui_red.sprites`.
 - The engine's trig (rule 9): every `sin`, `cos`, `sin_cos` and `atan2` of the game is `engine::trig`'s or `Vec2::angle`/`from_angle`, and `clippy.toml` has the engine's `disallowed-methods`, so `cargo lint` refuses the platform's. It changed a throw's scatter and a wagon's heading in the last bits; the route still wins and the tests hold.
+- Each seat hears its own sounds (session 15, 2026-11-30, from the engine's A106, `Game::sound_seat`): both hear the guns, the blasts and a claim taken; a side's men under fire, its hammers and its recruits only its seat; a fort's fall is the loss for its side's seat and the win for the other's. `sound` is seat 0's, as before. The window of a match plays its own seat's, and `sim run --seat 1 --events all` writes red's. The engine is pinned at b96b68b, past A106; CI finds it once the engine's commit is pushed.
 - `tools/Cargo.toml` turns on `play`'s `net` feature, off in the browser build, where the SDK would need its `browser` feature; the engine is pinned at c616277, past A97.
 - `tests/seats.rs`: red's computer until seat 1's input and none after; a match with seat 1 empty the same as one of one player; each seat selecting and ordering only its side's squads, both on one step; seat 1 recruiting for red from its panel; each seat's camera, money and end; either seat pausing; and the engine's determinism and restore checks over a match of two tracks.
 - Played on this machine on 2026-11-29: a local server, `clanker-lockstep` published, two `play` windows in match 4, seats 0 and 1, about 45 s on the title with no input and no desync; seat 1's session file replays under `sim run --from` with its hashes matching.
 
 Open:
 
-- The sounds are blue's: `Game::sound` sees an event, not the seat, so red's seat hears blue's ricochets, recruits, hammers, and the win when blue wins. It needs the engine to know the seat a sound is played for, or events that carry it.
 - No person has played a match of two: the two windows above stood on the title. The owner should play one, on one machine first.
 - There is no fog: each side sees all of the other's, as against the computer.
 - A seat that drops stalls the match (the engine's A97 leaves it so); the game has no way to hand a dropped side back to its computer, and no chat or ready check on the title: either seat's click starts the match.
