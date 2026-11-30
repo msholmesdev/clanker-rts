@@ -16,6 +16,7 @@ pub mod control;
 pub mod economy;
 pub mod figures;
 pub mod hud;
+pub mod improvements;
 pub mod kinds;
 pub mod scenarios;
 pub mod squads;
@@ -32,6 +33,7 @@ use combat::Combat;
 use control::Control;
 use economy::{Economy, EconomyTuning, FortsTuning};
 use hud::Action;
+use improvements::ImprovementsTuning;
 use squads::{Kind, Order, Squad, SquadsTuning, Team};
 use terrain::{CoverTuning, Terrain};
 use tnt::TntTuning;
@@ -51,6 +53,7 @@ pub struct Tuning {
     pub economy: EconomyTuning,
     pub forts: FortsTuning,
     pub buildings: BuildingsTuning,
+    pub improvements: ImprovementsTuning,
     pub tnt: TntTuning,
     pub ai: AiTuning,
 }
@@ -103,8 +106,12 @@ pub enum Event {
     BuildStarted { building: u32, team: Team, kind: buildings::Kind },
     /// It is up.
     Built { building: u32, team: Team, kind: buildings::Kind },
-    /// It burnt, up or going up.
+    /// It burnt, up or going up, and the upgrades it had with it.
     BuildingLost { building: u32, team: Team, kind: buildings::Kind },
+    /// A side bought an upgrade at its shop.
+    Bought { team: Team, improvement: improvements::Improvement },
+    /// It came: the side has it.
+    Improved { team: Team, improvement: improvements::Improvement },
     /// The side's fort fell: the match is over.
     FortDestroyed { team: Team },
 }
@@ -191,6 +198,9 @@ impl World {
                 if let Some(claim) = self.control.claim {
                     buildings::upgrade(self, Team::Blue, claim, kind, events);
                 }
+            }
+            Action::Improve { improvement } => {
+                improvements::buy(self, Team::Blue, improvement, events);
             }
         }
     }
@@ -325,7 +335,8 @@ impl Game for World {
                     self.act(action, events);
                 }
                 ai::step(self, events);
-                squads::step(&mut self.squads, &self.terrain, &self.tuning.squads);
+                let arms = improvements::both_arms(&self.terrain, &self.tuning);
+                squads::step(&mut self.squads, &self.terrain, &arms);
                 combat::step(
                     &mut self.squads,
                     &mut self.terrain,
@@ -336,10 +347,12 @@ impl Game for World {
                     events,
                 );
                 buildings::step(&mut self.terrain, &mut self.combat.tnt, &self.tuning, self.clock, events);
+                improvements::step(&mut self.terrain, events);
                 wagons::step(&mut self.wagons, &self.squads, self.clock);
                 economy::step(&mut self.economy, &mut self.squads, &mut self.terrain, &self.tuning, self.tick, events);
                 control::prune(&mut self.control, &self.squads);
                 control::prune_claim(&mut self.control, &self.terrain);
+                control::prune_shop(&mut self.control, &self.terrain);
                 ai::prune(&mut self.ai, &self.squads);
                 if let Some(fort) = self.terrain.forts.iter().find(|fort| fort.hp <= 0.0) {
                     let screen = if fort.team == Team::Red { Screen::Won } else { Screen::Lost };
@@ -509,9 +522,33 @@ impl Game for World {
                 return Err(format!("{:?}'s {} is up on claim {id}, which it does not hold", building.team, building.kind.name()));
             }
         }
-        let chosen = [self.control.fort, self.control.claim.is_some(), !self.control.selected.is_empty()];
+        let chosen = [
+            self.control.fort,
+            self.control.claim.is_some(),
+            self.control.shop.is_some(),
+            !self.control.selected.is_empty(),
+        ];
         if chosen.iter().filter(|chosen| **chosen).count() > 1 {
-            return Err(format!("more than one of the fort, a claim and squads are selected: {chosen:?}"));
+            return Err(format!("more than one of the fort, a claim, a shop and squads are selected: {chosen:?}"));
+        }
+        if let Some(kind) = self.control.shop
+            && !buildings::standing(&self.terrain, Team::Blue, kind)
+        {
+            return Err(format!("blue's {} is selected but does not stand", kind.name()));
+        }
+        let it = &self.tuning.improvements;
+        for building in &self.terrain.buildings {
+            if !building.bought.is_empty() && (building.claim.is_some() || building.stage != buildings::Stage::Standing) {
+                return Err(format!("{:?}'s {} has upgrades but is no shop standing", building.team, building.kind.name()));
+            }
+            for (i, bought) in building.bought.iter().enumerate() {
+                if bought.improvement.shop() != building.kind || bought.left > it.order_steps.max(1) {
+                    return Err(format!("{:?}'s {} has {bought:?}", building.team, building.kind.name()));
+                }
+                if building.bought[..i].iter().any(|other| other.improvement == bought.improvement) {
+                    return Err(format!("{:?}'s {} has {:?} twice", building.team, building.kind.name(), bought.improvement));
+                }
+            }
         }
         if let Some(id) = self.control.claim
             && !self.terrain.claims.iter().any(|claim| claim.id == id && claim.owner == Some(Team::Blue))
@@ -558,6 +595,7 @@ impl Game for World {
         goals.reach("recruited", self.squads_of(Team::Blue).count() > 3);
         goals.reach("built", self.terrain.buildings.iter().any(|b| b.claim.is_none() && b.team == Team::Blue && b.up()));
         goals.reach("upgraded", self.terrain.buildings.iter().any(|b| b.claim.is_some() && b.team == Team::Blue && b.up()));
+        goals.reach("improved", improvements::has(&self.terrain, Team::Blue, improvements::Improvement::Repeaters));
         goals.reach("won", self.screen == Screen::Won);
     }
 }

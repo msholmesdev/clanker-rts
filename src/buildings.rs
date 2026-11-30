@@ -231,6 +231,9 @@ pub struct Building {
     /// The claim whose lot it is, or none for a lot by a fort.
     #[serde(default)]
     pub claim: Option<u32>,
+    /// The upgrades bought at it, a shop by a fort; lost when it burns.
+    #[serde(default)]
+    pub bought: Vec<crate::improvements::Bought>,
 }
 
 impl Building {
@@ -317,6 +320,7 @@ fn begin(world: &mut World, id: u32, team: Team, kind: Kind, events: &mut Vec<Ev
         building.kind = kind;
         building.stage = Stage::Rising { left: steps };
         building.hp = hp;
+        building.bought.clear();
         events.push(Event::BuildStarted { building: id, team, kind });
     }
 }
@@ -448,13 +452,13 @@ pub fn recruit_cost(world: &World, team: Team, kind: squads::Kind) -> u32 {
     }
 }
 
-/// The steps between men back by `team`'s fort: fewer with a saloon.
-pub fn mend_every(terrain: &Terrain, team: Team, every: u32, tuning: &BuildingsTuning) -> u32 {
-    if standing(terrain, team, Kind::Saloon) {
-        ((every as f32 * tuning.saloon_mend).round() as u32).max(1)
-    } else {
-        every
-    }
+/// The steps between men back by `team`'s fort: fewer with a saloon, and
+/// fewer again with its doctor.
+pub fn mend_every(terrain: &Terrain, team: Team, tuning: &crate::Tuning) -> u32 {
+    let every = tuning.forts.mend_every as f32;
+    let saloon = if standing(terrain, team, Kind::Saloon) { tuning.buildings.saloon_mend } else { 1.0 };
+    let doctor = crate::improvements::mend_share(terrain, tuning, team);
+    ((every * saloon * doctor).round() as u32).max(1)
 }
 
 /// Spots about a lot that its powder blows at, from its middle, one a stick.
@@ -472,6 +476,7 @@ pub fn step(terrain: &mut Terrain, tnt: &mut Tnt, tuning: &crate::Tuning, clock:
         if building.up() && building.hp <= 0.0 {
             building.stage = Stage::Ruin;
             building.hp = 0.0;
+            building.bought.clear();
             events.push(Event::BuildingLost { building: building.id, team: building.team, kind: building.kind });
             if building.kind == Kind::PowderHouse {
                 for i in 0..bt.powder_sticks {

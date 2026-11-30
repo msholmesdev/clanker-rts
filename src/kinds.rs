@@ -186,4 +186,14 @@ impl SquadsTuning {
             Kind::Gatling => &self.gatling,
         }
     }
+
+    pub fn of_mut(&mut self, kind: Kind) -> &mut KindTuning {
+        match kind {
+            Kind::Pistolero => &mut self.pistolero,
+            Kind::Rifleman => &mut self.rifleman,
+            Kind::Dynamiter => &mut self.dynamiter,
+            Kind::Gunner => &mut self.gunner,
+            Kind::Gatling => &mut self.gatling,
+        }
+    }
 }

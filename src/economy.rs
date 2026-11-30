@@ -88,7 +88,7 @@ pub fn income(terrain: &Terrain, tuning: &Tuning, team: Team) -> u32 {
         .filter(|claim| claim.owner == Some(team))
         .map(|claim| buildings::claim_pay(terrain, claim, et.pay(claim.kind), &tuning.buildings))
         .sum();
-    claims + et.fort
+    claims + crate::improvements::fort_pay(terrain, tuning, team)
 }
 
 /// What a man back costs a squad of `kind`.
@@ -170,7 +170,7 @@ pub fn step(
             squad.mend = 0;
             continue;
         }
-        let every = buildings::mend_every(terrain, squad.team, ft.mend_every, &tuning.buildings);
+        let every = buildings::mend_every(terrain, squad.team, tuning);
         squad.mend = (squad.mend + 1).min(every);
         let cost = man_cost(&tuning.squads, ft.man_share, squad.kind);
         let money = &mut economy.money[squad.team.index()];

@@ -2,7 +2,7 @@
 # changes one for one run, and `cargo play` applies an edit when it is saved.
 
 # `title`, or a start of src/scenarios.rs: match, skirmish, cover, path, crowd, claim, siege,
-# dynamite, wagons, base, upgrades.
+# dynamite, wagons, base, upgrades, shops.
 start = "title"
 
 [view]
@@ -130,6 +130,25 @@ hotel = 225         # and the hotel recruits, with the claim selected
 mill_pay = 2.0
 stockade_cover = 0.5
 
+[improvements]      # two a shop by the fort, bought with the shop selected; a shop that burns loses its own
+order_steps = 600   # steps one takes to come once bought: 10 s
+repeaters = 150     # gunsmith: riflemen reload in this share of the time
+repeaters_reload = 0.75
+colts = 125         # gunsmith: pistoleros' damage times this
+colts_damage = 1.3
+big_charges = 150   # powder house: dynamiters' sticks' damage times this
+big_charges_damage = 1.35
+long_throw = 125    # powder house: dynamiters' range times this
+long_throw_range = 1.25
+iron_plate = 175    # livery: wagons' small_arms times this
+iron_plate_share = 0.7
+fresh_horses = 125  # livery: wagons' speed times this
+fresh_horses_speed = 1.25
+doctor = 125        # saloon: men back by the fort in this share of the saloon's time
+doctor_mend = 0.5
+faro = 150          # saloon: the fort pays this much more each pay
+faro_pay = 15
+
 [tnt]
 speed = 110.0       # pixels a second a stick flies
 arc = 0.3           # the top of its arc, a share of the throw's length
@@ -147,8 +166,9 @@ red = true          # whether it plays red, and blue too, for self-play
 blue = false
 think_every = 30    # steps between a side's thoughts
 # The plan: kinds to recruit and buildings to build, in order, then again (built ones skipped).
-# An upgrade goes on a claim held long enough, its step skipped when there is none.
-plan = ["pistolero", "gunsmith", "rifleman", "pistolero", "mill", "powder_house", "rifleman", "dynamiter", "livery", "stockade", "gunner", "saloon", "rifleman", "hotel", "gatling", "dynamiter"]
+# An upgrade goes on a claim held long enough, its step skipped when there is none. A shop's
+# upgrade is bought once its shop stands, skipped before and once bought.
+plan = ["pistolero", "gunsmith", "rifleman", "pistolero", "mill", "powder_house", "rifleman", "repeaters", "dynamiter", "livery", "stockade", "gunner", "big_charges", "saloon", "rifleman", "iron_plate", "hotel", "gatling", "faro", "dynamiter", "colts", "long_throw", "fresh_horses", "doctor"]
 guard_fort = 140.0  # pixels from its fort, and a claim it holds, an enemy is a threat
 guard_claim = 60.0
 attack_ratio = 1.4  # it attacks when free squads are worth this times the enemy's army

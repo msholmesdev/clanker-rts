@@ -257,7 +257,7 @@ impl Terrain {
                     let kind = buildings::Kind::from_spawn(name).unwrap_or(buildings::Kind::Saloon);
                     let pos = corner + vec2(LOT / 2.0, LOT / 2.0);
                     let team = if pos.x < WORLD_W / 2.0 { Team::Blue } else { Team::Red };
-                    buildings.push(Building { id: ids.next_id(), team, kind, pos, hp: 0.0, stage: Stage::Lot, claim: None });
+                    buildings.push(Building { id: ids.next_id(), team, kind, pos, hp: 0.0, stage: Stage::Lot, claim: None, bought: Vec::new() });
                 }
                 "upgrade" => upgrades.push(corner + vec2(LOT / 2.0, LOT / 2.0)),
                 other => panic!("world.map: spawn `{other}` at {} is no kind the game knows", spawn.cell),
@@ -268,7 +268,7 @@ impl Terrain {
             let nearest = upgrades.iter().copied().min_by(|a, b| a.distance(claim.pos).total_cmp(&b.distance(claim.pos)));
             let Some(pos) = nearest.filter(|pos| pos.distance(claim.pos) < 2.0 * LOT) else { continue };
             let (team, kind) = (Team::Blue, buildings::Kind::Mill);
-            buildings.push(Building { id: ids.next_id(), team, kind, pos, hp: 0.0, stage: Stage::Lot, claim: Some(claim.id) });
+            buildings.push(Building { id: ids.next_id(), team, kind, pos, hp: 0.0, stage: Stage::Lot, claim: Some(claim.id), bought: Vec::new() });
         }
         Terrain { map, cover, claims, forts, buildings }
     }

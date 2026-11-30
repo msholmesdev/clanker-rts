@@ -7,13 +7,14 @@
 use engine::prelude::*;
 
 use crate::buildings::{self, Stage};
+use crate::improvements::{self, Improvement};
 use crate::squads::{Kind, Team};
 use crate::view::{self, mirror};
 use crate::World;
 
 /// Every start `build` knows.
-pub const NAMES: [&str; 11] =
-    ["match", "skirmish", "cover", "path", "crowd", "claim", "siege", "dynamite", "wagons", "base", "upgrades"];
+pub const NAMES: [&str; 12] =
+    ["match", "skirmish", "cover", "path", "crowd", "claim", "siege", "dynamite", "wagons", "base", "upgrades", "shops"];
 
 /// The id of the claim nearest `p`.
 pub fn claim_near(world: &World, p: Vec2) -> u32 {
@@ -185,6 +186,34 @@ pub fn build(world: &mut World, name: &str) {
             world.spawn(Team::Blue, Kind::Pistolero, NEAR_GOLD + vec2(0.0, 6.0));
             world.spawn(Team::Red, Kind::Rifleman, world.terrain.fort(Team::Red).gate() + vec2(-30.0, 0.0));
             world.control.camera = view::centered_on(NEAR_GOLD + vec2(-10.0, -20.0));
+        }
+        "shops" => {
+            // Every shop of each side stands. Blue has its repeaters and its
+            // big charges on their way, half come, and $1000; red has every
+            // upgrade. Blue riflemen out of the gate; red's by its fort.
+            let bt = world.tuning.buildings.clone();
+            for team in [Team::Blue, Team::Red] {
+                for kind in buildings::Kind::FORT {
+                    buildings::raise(&mut world.terrain, team, kind, &bt);
+                }
+            }
+            for improvement in Improvement::ALL {
+                improvements::grant(&mut world.terrain, Team::Red, improvement);
+            }
+            world.economy.money[Team::Blue.index()] = 1000;
+            for improvement in [Improvement::Repeaters, Improvement::BigCharges] {
+                improvements::buy(world, Team::Blue, improvement, &mut Vec::new());
+                let half = world.tuning.improvements.order_steps / 2;
+                for shop in world.terrain.buildings.iter_mut().filter(|b| b.claim.is_none() && b.team == Team::Blue) {
+                    for bought in shop.bought.iter_mut().filter(|b| b.improvement == improvement) {
+                        bought.left = half.max(1);
+                    }
+                }
+            }
+            let gate = world.terrain.fort(Team::Blue).gate();
+            world.spawn(Team::Blue, Kind::Rifleman, gate + vec2(30.0, 0.0));
+            world.spawn(Team::Red, Kind::Rifleman, world.terrain.fort(Team::Red).gate() + vec2(-30.0, 0.0));
+            world.control.camera = view::centered_on(world.terrain.fort(Team::Blue).pos + vec2(60.0, 0.0));
         }
         other => panic!("no start `{other}`: the starts are title, {}", NAMES.join(", ")),
     }

@@ -4,7 +4,8 @@
 //!
 //! The recruit buttons are always on the panel: blue has one fort, so there is
 //! nothing to select first. With the fort selected, the build buttons take the
-//! place of what is selected, and with a claim of blue's, its upgrades.
+//! place of what is selected, with a claim of blue's, its upgrades, and with a
+//! shop of blue's, the upgrades it sells.
 
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::buildings::{self, Stage};
 use crate::control;
 use crate::economy;
+use crate::improvements::{self, Improvement};
 use crate::squads::{Kind, Order, Squad, Target, Team};
 use crate::stances::Stance;
 use crate::view::{self, MINIMAP, MINIMAP_SCALE, SCREEN_H, SCREEN_W, VIEW_H};
@@ -42,6 +44,8 @@ pub enum Action {
     Build { building: buildings::Kind },
     /// Blue starts the upgrade on the selected claim's lot, for its cost.
     Upgrade { kind: buildings::Kind },
+    /// Blue buys the upgrade at the selected shop, for its cost.
+    Improve { improvement: Improvement },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -86,7 +90,8 @@ const BUILD_STEP: f32 = 32.0;
 /// how far it is up while it goes up, or OK once it stands. With a claim of
 /// blue's selected, an upgrade button an upgrade, the same, but the seconds
 /// left to hold the claim before it can take one, and a dash for those not on
-/// its lot while another is.
+/// its lot while another is. With a shop of blue's selected, a button an
+/// upgrade it sells, with its cost, how far it has come, or OK once it has.
 pub fn buttons(world: &World) -> Vec<Button> {
     let money = world.economy.money(Team::Blue);
     let mut list: Vec<Button> = Kind::ALL
@@ -146,6 +151,23 @@ pub fn buttons(world: &World) -> Vec<Button> {
                 icon: Some(kind.icon()),
                 action: Action::Upgrade { kind },
                 enabled: buildings::can_upgrade(world, Team::Blue, claim, kind),
+            });
+        }
+    }
+    if let Some(shop) = world.control.shop {
+        let it = &world.tuning.improvements;
+        for (i, improvement) in Improvement::sold_by(shop).into_iter().enumerate() {
+            let label = match improvements::left(&world.terrain, Team::Blue, improvement) {
+                None => it.cost(improvement).to_string(),
+                Some(0) => "OK".to_string(),
+                Some(left) => format!("{}%", 100 - left * 100 / it.order_steps.max(1)),
+            };
+            list.push(Button {
+                rect: Rect::new(BUILD_X + i as f32 * BUILD_STEP, VIEW_H + 4.0, RECRUIT_W, 32.0),
+                label,
+                icon: Some(improvement.icon()),
+                action: Action::Improve { improvement },
+                enabled: improvements::can_buy(world, Team::Blue, improvement),
             });
         }
     }
@@ -235,7 +257,7 @@ pub const CONTROLS: [(&str, &str); 10] = [
     ("Left click, drag", "select squads; Shift adds"),
     ("Right click", "move there; on red: attack"),
     ("Shift+right", "queue it after the last order"),
-    ("Panel buttons", "recruit; click fort or claim: build"),
+    ("Panel buttons", "recruit; click fort, shop or claim"),
     ("THROW, click", "dynamiters blast the spot"),
     ("STANCE", "idle squads hold, fight or flee"),
     ("Minimap", "click: look; right click: send"),
@@ -362,6 +384,14 @@ fn draw_selection(d: &mut DrawList, world: &World) {
     match selected.as_slice() {
         // The build buttons are there.
         [] if world.control.fort => {}
+        // The upgrade buttons, and the shop's name, a word a line.
+        [] if world.control.shop.is_some() => {
+            let Some(shop) = world.control.shop else { return };
+            let x = BUILD_X + 2.0 * BUILD_STEP + 2.0;
+            for (i, word) in shop.name().split(' ').enumerate() {
+                d.text(vec2(x, y + 4.0 + i as f32 * 10.0), word, TEXT).tag("hud", 0);
+            }
+        }
         // The upgrade buttons, and what the claim brings in a minute.
         [] if world.control.claim.is_some() => {
             let Some(claim) = world.control.claim.and_then(|id| world.terrain.claims.iter().find(|c| c.id == id))

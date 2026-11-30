@@ -5,6 +5,7 @@
 Written by session 10, 2026-11-29. Read this first, then the milestone in hand.
 
 - **M9, claim upgrades**, is done (see "M9 as built" at the end): every milestone the owner has asked for is built. Next is what the owner finds when they play, and the open items of M9, first the computer's red edge in self-play.
+- Shop upgrades (session 12, 2026-11-29, at the owner's word, "upgrades to each shop we unlock"): see "Shop upgrades as built" at the end. Two a building by the fort, bought with the shop selected (a click on it), coming in 10 s, lost when the shop burns. The owner has not played them; the costs and numbers are first guesses.
 - Tooltips (session 11, 2026-11-29, at the owner's word): the panel button under the pointer shows a box over the view above it, `src/tooltips.rs`: the building, upgrade, kind of squad or order, its cost (red when short), what it does with the tuning's numbers, and a status line, green when it can be had, gold while it goes up, red with why not (money short by how much, the buildings it needs, the seconds left to hold the claim, the upgrade already on the lot). Only in play, not while a box is dragged; no hover delay. The 8x8 font is the engine's only one, so a line is at most about 35 characters. `tests/tooltips.rs`.
 - M6 to M8 are done (see their "as built"). The owner has not played or listened to M6, M7, M8 or M9 yet.
 - M1 to M5 are done: see "M1 as built" to "M5 as built" below for what each left and how it is checked.
@@ -355,3 +356,26 @@ Open:
 - A barrel by each claim's lot stands behind the upgrade's sprite, hidden, and still gives cover.
 - Men do not come back by a hotel, only by the fort.
 - The middle claim cannot be upgraded.
+
+## Shop upgrades as built
+
+Session 12, 2026-11-29, at the owner's word. `cargo test` (123 tests, and the three ignored) and `cargo lint` pass; `cargo sim check` over `shops` 1200 frames and `match` with `ai.blue` 3600, and `cargo sim fuzz` of 20 runs over `shops` pass.
+
+Decided:
+
+- Each building by the fort sells two upgrades: the gunsmith repeaters (riflemen reload in 0.75 the time) and Colts (pistoleros' damage x1.3); the powder house big charges (dynamiters' sticks x1.35) and a long throw (dynamiters' range x1.25); the livery iron plate (wagons take 0.7 of small arms) and fresh horses (wagons x1.25 speed); the saloon a doctor (men back by the fort in half the saloon's time) and faro tables (the fort pays $15 more). The numbers are `[improvements]`; the code calls them improvements, the panel upgrades, to keep them apart from the claims' upgrades.
+- A click on a shop standing by blue's fort, its lot or 16 pixels over it, selects the shop (`Control.shop`); the panel shows its two buttons where the build buttons go, and its name. A shop going up, a lot or a ruin still selects the fort. The fort's build button of a standing shop says so in its tooltip.
+- One bought comes over `order_steps` (600, 10 s), both of a shop at once if bought; it is kept on its shop (`Building.bought`) and lost when the shop burns, so burning the enemy's shops undoes them. A shop built again sells them again.
+- What they do to squads is `improvements::arms`, a side's `SquadsTuning`, made each step for both sides and passed to `squads::step` (speed, range for the leash) and used by `combat::step` (range, reload, damage, small arms). Men's hit points are untouched, so no invariant moves.
+- The computer buys them by `ai.plan`: a step `Step::Improve` is skipped while its shop does not stand and once bought. The plan has all eight, each after the shop's kind.
+- Events `bought` and `improved`, no sound yet. The goal `improved` is blue's repeaters come.
+- Art: `icon_repeaters` (a lever rifle and rounds), `icon_colts`, `icon_big_charges` (a bundle of TNT), `icon_long_throw` (a stick at the end of a dotted arc), `icon_iron_plate`, `icon_fresh_horses` (a horse's head), `icon_doctor` (a bag with a cross), `icon_faro` (a card and gold) in `ui.sprites`, hand-written.
+- `tests/improvements.rs`: the panel and a purchase, each upgrade's numbers and that red's are untouched, repeaters firing more, big charges and a long throw, fresh horses and iron plate, a shop burnt losing them, the computer's purchases and skips, the tooltip, and the engine's checks through a purchase. The route's tuning got the `improvements` table; it still wins.
+- Self-play: seeds 1 to 20, blue 7, red 13, the median match 11507 frames (14575 in M9); seeds 1 to 60, blue 20, red 40 (21 to 39 in M9). `tests/balance.rs` counts the shop upgrades bought (`shop` blue/red): 1 to 8 a side a match.
+
+Open:
+
+- The owner has not played them; the costs and the multipliers are first guesses, and the duels of `tests/balance.rs` have no upgrades in them.
+- No sound when one is bought or comes, and no mark on the shop's sprite that it has them.
+- The computer buys every upgrade in its plan's order and never chooses by what the enemy fields.
+

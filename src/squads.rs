@@ -192,9 +192,10 @@ pub fn slot(i: usize, n: usize, spacing: f32) -> Vec2 {
 
 /// Each squad's step: drop finished orders, walk the order in hand, and bring
 /// the men to their places, a wagon turning the way it rolls.
-pub fn step(squads: &mut [Squad], terrain: &Terrain, tuning: &SquadsTuning) {
+pub fn step(squads: &mut [Squad], terrain: &Terrain, arms: &[SquadsTuning; 2]) {
     let seen: Vec<Seen> = squads.iter().map(Seen::of).collect();
     for squad in squads.iter_mut() {
+        let tuning = &arms[squad.team.index()];
         let kt = tuning.of(squad.kind);
         squad.moving = false;
         squad.alarm = squad.alarm.saturating_sub(1);

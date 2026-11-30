@@ -9,7 +9,8 @@ use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::buildings;
-use crate::squads::{Kind, Order, Squad, Target, Team};
+use crate::improvements;
+use crate::squads::{Kind, Order, Squad, SquadsTuning, Target, Team};
 use crate::terrain::Terrain;
 use crate::tnt::{self, Tnt};
 use crate::wagons;
@@ -168,12 +169,13 @@ fn throw(
     target: Target,
     terrain: &Terrain,
     tuning: &Tuning,
+    arms: &SquadsTuning,
     rng: &mut Rng,
     tick: u32,
     tnt: &mut Tnt,
     events: &mut Vec<Event>,
 ) {
-    let kt = tuning.squads.of(squads[si].kind).clone();
+    let kt = arms.of(squads[si].kind).clone();
     if squads[si].men.iter().any(|man| man.aim > 0) {
         return;
     }
@@ -218,6 +220,8 @@ pub fn step(
     combat: &mut Combat,
     events: &mut Vec<Event>,
 ) {
+    // Each side's squads as its shops' upgrades make them.
+    let arms = improvements::both_arms(terrain, tuning);
     combat.tracers.retain(|tracer| tracer.until > tick);
     combat.fallen.retain(|fallen| fallen.until > tick);
     combat.pings.retain(|ping| ping.until > tick);
@@ -231,7 +235,7 @@ pub fn step(
         .iter()
         .map(|squad| {
             let safe = if squad.kind.throws() { tuning.tnt.radius + 4.0 } else { 0.0 };
-            choose_target(squad, squads, terrain, tuning.squads.of(squad.kind).range, safe)
+            choose_target(squad, squads, terrain, arms[squad.team.index()].of(squad.kind).range, safe)
         })
         .collect();
     let mut shots = Vec::new();
@@ -254,11 +258,12 @@ pub fn step(
             }
         }
         if squads[si].kind.throws() {
-            throw(squads, si, target, terrain, tuning, rng, tick, &mut combat.tnt, events);
+            let arms = &arms[squads[si].team.index()];
+            throw(squads, si, target, terrain, tuning, arms, rng, tick, &mut combat.tnt, events);
             continue;
         }
         let kind = squads[si].kind;
-        let kt = tuning.squads.of(kind).clone();
+        let kt = arms[squads[si].team.index()].of(kind).clone();
         // Where on him a shot leaves from: a man's gun, a wagon's bed.
         let muzzle = if kind.wagon() { vec2(0.0, -3.0) } else { vec2(0.0, -6.0) };
         for mi in 0..squads[si].men.len() {
@@ -275,7 +280,7 @@ pub fn step(
                     let (team, radius) = (squads[ti].team, tuning.economy.claim_radius);
                     let stockade = buildings::stockade_cut(terrain, team, to, from, radius, &tuning.buildings);
                     let cut = terrain.cover(to, from, &tuning.cover).max(stockade);
-                    let share = tuning.squads.of(squads[ti].kind).small_arms;
+                    let share = arms[squads[ti].team.index()].of(squads[ti].kind).small_arms;
                     (to, Shot::Man { squad: id, man: j, damage: kt.damage * (1.0 - cut) * share })
                 }
                 Target::Fort { team } => {

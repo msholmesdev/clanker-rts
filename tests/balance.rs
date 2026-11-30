@@ -149,7 +149,8 @@ struct Outcome {
     winner: Option<Team>,
     frames: u32,
     /// By team: squads raised, squads lost, claims taken, buildings begun
-    /// and burnt, the money spent on buildings, and claims' upgrades begun.
+    /// and burnt, the money spent on buildings, claims' upgrades begun, and
+    /// shops' upgrades bought.
     raised: [usize; 2],
     lost: [usize; 2],
     taken: [usize; 2],
@@ -157,6 +158,7 @@ struct Outcome {
     burnt: [usize; 2],
     spent: [u32; 2],
     upgrades: [usize; 2],
+    bought: [usize; 2],
 }
 
 fn self_play(seed: u64, tuning: &Tuning, limit: u32) -> Outcome {
@@ -173,6 +175,7 @@ fn self_play(seed: u64, tuning: &Tuning, limit: u32) -> Outcome {
         burnt: [0; 2],
         spent: [0; 2],
         upgrades: [0; 2],
+        bought: [0; 2],
     };
     while world.screen == Screen::Play && out.frames < limit {
         for event in common::step(&mut world, Input::NONE) {
@@ -186,6 +189,7 @@ fn self_play(seed: u64, tuning: &Tuning, limit: u32) -> Outcome {
                     out.spent[team.index()] += world.tuning.buildings.cost(kind);
                 }
                 Event::BuildingLost { team, .. } => out.burnt[team.index()] += 1,
+                Event::Bought { team, .. } => out.bought[team.index()] += 1,
                 _ => {}
             }
         }
@@ -215,7 +219,7 @@ fn self_play_table() {
             frames.push(o.frames);
         }
         println!(
-            "seed {seed:>2}: {:>5} frames, winner {:<4}  raised {:>2}/{:<2} lost {:>2}/{:<2} claims {:>2}/{:<2} built {}/{} burnt {}/{} on buildings ${}/${} upgrades {}/{}",
+            "seed {seed:>2}: {:>5} frames, winner {:<4}  raised {:>2}/{:<2} lost {:>2}/{:<2} claims {:>2}/{:<2} built {}/{} burnt {}/{} on buildings ${}/${} upgrades {}/{} shop {}/{}",
             o.frames,
             o.winner.map_or("none", |t| if t == Team::Blue { "blue" } else { "red" }),
             o.raised[0],
@@ -232,6 +236,8 @@ fn self_play_table() {
             o.spent[1],
             o.upgrades[0],
             o.upgrades[1],
+            o.bought[0],
+            o.bought[1],
         );
     }
     frames.sort_unstable();

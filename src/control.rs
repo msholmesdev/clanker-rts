@@ -8,7 +8,8 @@
 //! the view with the left button and orders a move with the right.
 //!
 //! A click on blue's fort or one of its lots selects the fort, and the panel
-//! shows what can be built there; a click on a claim blue holds, in its ring,
+//! shows what can be built there; a click on a shop of blue's standing there
+//! selects the shop, and the panel shows the upgrades it sells; a click on a claim blue holds, in its ring,
 //! on its building or its lot, selects the claim, and the panel shows its
 //! upgrades. With a claim selected whose hotel stands, recruits come out of
 //! the hotel.
@@ -20,6 +21,7 @@
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::buildings::{self, Stage};
 use crate::hud::{Action, Button};
 use crate::squads::{Order, Squad, Team};
 use crate::stances::Stance;
@@ -66,6 +68,9 @@ pub struct Control {
     /// The claim of blue's selected, and no squad, by id.
     #[serde(default)]
     pub claim: Option<u32>,
+    /// The shop of blue's selected, standing by its fort, and no squad.
+    #[serde(default)]
+    pub shop: Option<buildings::Kind>,
 }
 
 impl Control {
@@ -81,6 +86,7 @@ impl Control {
             aiming: false,
             fort: false,
             claim: None,
+            shop: None,
         }
     }
 
@@ -105,6 +111,20 @@ pub fn fort_at(terrain: &Terrain, p: Vec2, team: Team) -> Option<Team> {
 pub fn base_at(terrain: &Terrain, p: Vec2, team: Team) -> bool {
     fort_at(terrain, p, team).is_some()
         || terrain.buildings.iter().any(|b| b.claim.is_none() && b.team == team && b.rect().contains(p))
+}
+
+/// The kind of `team`'s shop standing by its fort under `p`: on its lot or
+/// the building over it.
+pub fn shop_at(terrain: &Terrain, p: Vec2, team: Team) -> Option<buildings::Kind> {
+    terrain
+        .buildings
+        .iter()
+        .filter(|b| b.claim.is_none() && b.team == team && b.stage == Stage::Standing)
+        .find(|b| {
+            let r = b.rect();
+            Rect::new(r.x, r.y - 16.0, r.w, r.h + 16.0).contains(p)
+        })
+        .map(|b| b.kind)
 }
 
 /// The claim `team` holds under `p`: in its ring, on its building or on its
@@ -230,6 +250,7 @@ pub fn step(
         if !input.ctrl {
             control.fort = false;
             control.claim = None;
+            control.shop = None;
         }
     }
     prune(control, squads);
@@ -238,25 +259,35 @@ pub fn step(
 }
 
 /// The squads selected by a click at `start` or a box from `start` to `end`;
-/// a click on no squad but blue's fort or a lot of its selects the fort, and
-/// on a claim of blue's, the claim.
+/// a click on no squad but a shop of blue's standing selects the shop, on
+/// blue's fort or a lot of its the fort, and on a claim of blue's, the claim.
 fn select(control: &mut Control, squads: &[Squad], terrain: &Terrain, start: Vec2, end: Vec2, add: bool, radius: f32) {
     let click = (end.x - start.x).abs() < CLICK && (end.y - start.y).abs() < CLICK;
     let nobody = squad_at(squads, end, Team::Blue).is_none();
+    if click && nobody && let Some(shop) = shop_at(terrain, end, Team::Blue) {
+        control.selected.clear();
+        control.fort = false;
+        control.claim = None;
+        control.shop = Some(shop);
+        return;
+    }
     if click && nobody && base_at(terrain, end, Team::Blue) {
         control.selected.clear();
         control.fort = true;
         control.claim = None;
+        control.shop = None;
         return;
     }
     if click && nobody && let Some(claim) = claim_at(terrain, end, Team::Blue, radius) {
         control.selected.clear();
         control.fort = false;
         control.claim = Some(claim);
+        control.shop = None;
         return;
     }
     control.fort = false;
     control.claim = None;
+    control.shop = None;
     let picked: Vec<u32> = if click {
         squad_at(squads, end, Team::Blue).into_iter().collect()
     } else {
@@ -375,6 +406,15 @@ pub fn turn_stance(control: &Control, squads: &mut [Squad]) {
     }
 }
 
+/// Drops the shop selected when it no longer stands.
+pub fn prune_shop(control: &mut Control, terrain: &Terrain) {
+    if let Some(kind) = control.shop
+        && !buildings::standing(terrain, Team::Blue, kind)
+    {
+        control.shop = None;
+    }
+}
+
 /// Drops the claim selected when blue no longer holds it.
 pub fn prune_claim(control: &mut Control, terrain: &Terrain) {
     if let Some(id) = control.claim
@@ -396,12 +436,17 @@ pub fn prune(control: &mut Control, squads: &[Squad]) {
     }
 }
 
-/// The mark round blue's fort and its lots when it is selected.
+/// The mark round blue's fort and its lots when it is selected, or round the
+/// shop selected.
 pub fn draw_fort_mark(d: &mut DrawList, control: &Control, terrain: &Terrain) {
+    let mark = Color::hex(0xe8f070);
+    if let Some(shop) = control.shop.and_then(|kind| buildings::of(terrain, Team::Blue, kind)) {
+        let r = shop.rect();
+        d.rect_outline(Rect::new(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0), mark).tag("shop_mark", shop.id);
+    }
     if !control.fort {
         return;
     }
-    let mark = Color::hex(0xe8f070);
     let fort = terrain.fort(Team::Blue);
     let r = fort.rect();
     d.rect_outline(Rect::new(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0), mark).tag("fort_mark", 0);

@@ -170,3 +170,107 @@ obbbbbbbbbbo
 oooooooooooo
 o..........o
 o..........o
+
+# The shops' upgrades on the panel's buttons: a lever rifle and its rounds, a
+# Colt, a bundle of TNT, a stick at the end of its arc, a riveted plate, a
+# horse's head, the doctor's bag, a card and gold.
+
+sprite icon_repeaters
+origin 7 8
+shade topleft
+outline ramp k
+..............
+.y.y.y........
+.Z.Z.Z........
+GGGGGGGGGGgooo
+......GGGOOooo
+.......kG..ooo
+.......GG...oo
+
+sprite icon_colts
+origin 6 8
+shade topleft
+outline ramp k
+.............
+.............
+.GGGGGGGLLg..
+.......gLLGhh
+.......ggg.hh
+...........hh
+..........hhh
+
+sprite icon_big_charges
+origin 6 9
+shade topleft
+outline ramp k
+......U.....
+.....yU.....
+.....w......
+..tttwttt...
+..txtxtxt...
+..ttttttt...
+..GGGGGGG...
+..txtxtxt...
+..ttttttt...
+
+sprite icon_long_throw
+origin 6 8
+shade topleft
+outline ramp k
+............
+....O.O.O...
+..O.......O.
+.O.........y
+O........ttU
+.........tt.
+O...........
+
+sprite icon_iron_plate
+origin 6 8
+shade topleft
+outline ramp k
+............
+.LLLLLLLLLg.
+.LgGgggggGg.
+.LgggggggGg.
+.LgggggggGg.
+.LgGgggggGg.
+.gGGGGGGGGG.
+
+sprite icon_fresh_horses
+origin 6 8
+shade topleft
+outline ramp k
+......hh....
+....hhhhH...
+...hhhkhhH..
+..hhhhhhhH..
+.hhhh.hhhH..
+.Jhh..hhhH..
+..J...hhhh..
+......hhhh..
+
+sprite icon_doctor
+origin 6 8
+shade topleft
+outline ramp k
+....GGGG....
+...G....G...
+.HHHHHHHHHH.
+.HhhhhwhhhH.
+.HhhhwwwhhH.
+.HhhhhwhhhH.
+.HhhhhhhhhH.
+.HHHHHHHHHH.
+
+sprite icon_faro
+origin 6 8
+shade topleft
+outline ramp k
+.wwwwww.....
+.wxwwww.....
+.wwxxww.....
+.wwxxwwZy...
+.wwwwwZyyU..
+.wwwwxZyyU..
+.......ZZ...

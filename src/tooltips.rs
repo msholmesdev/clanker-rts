@@ -7,6 +7,7 @@ use engine::prelude::*;
 
 use crate::buildings::{self, Kind, Stage};
 use crate::hud::{self, Action, Button};
+use crate::improvements::{self, Improvement};
 use crate::squads::{self, Team};
 use crate::view::{SCREEN_W, VIEW_H};
 use crate::{Screen, World};
@@ -95,6 +96,7 @@ pub fn of(world: &World, button: &Button) -> Tooltip {
         Action::Recruit { kind } => recruit(world, kind),
         Action::Build { building } => build(world, building),
         Action::Upgrade { kind } => upgrade(world, kind),
+        Action::Improve { improvement } => improve(world, improvement),
         Action::Stop => order("Stop", "Drop every order; stay put.", button.enabled),
         Action::Throw => order("Throw TNT", "Then left-click the spot.", button.enabled),
         Action::Stance => order("Stance", "Hold: stay. Fight: chase. Flee.", button.enabled),
@@ -192,7 +194,7 @@ fn build(world: &World, kind: Kind) -> Parts {
         Stage::Lot => affordable(world, kind, "build"),
         Stage::Ruin => affordable(world, kind, "build again"),
         Stage::Rising { left } => rising(world, left),
-        Stage::Standing => ("Standing".to_string(), Tone::Ready),
+        Stage::Standing => ("Standing: click it for upgrades".to_string(), Tone::Ready),
     });
     (capital(kind.name()), Some(cost), does(world, kind), status)
 }
@@ -214,6 +216,25 @@ fn upgrade(world: &World, kind: Kind) -> Parts {
         })
     });
     (capital(kind.name()), Some(cost), lines, status)
+}
+
+fn improve(world: &World, improvement: Improvement) -> Parts {
+    let it = &world.tuning.improvements;
+    let cost = it.cost(improvement);
+    let mut lines = improvement.does(it);
+    lines.push(format!("Lost if the {} burns.", improvement.shop().name()));
+    let money = world.economy.money(Team::Blue);
+    let status = match improvements::left(&world.terrain, Team::Blue, improvement) {
+        Some(0) => ("Bought".to_string(), Tone::Ready),
+        Some(left) => {
+            let done = 100 - left * 100 / it.order_steps.max(1);
+            (format!("On its way: {done}%, {} s left", left.div_ceil(60)), Tone::Busy)
+        }
+        None if world.terrain.fort(Team::Blue).hp <= 0.0 => ("The fort has fallen".to_string(), Tone::Blocked),
+        None if money < cost => (format!("Need ${} more", cost - money), Tone::Blocked),
+        None => (format!("Click: buy, {} s to come", it.order_steps.div_ceil(60)), Tone::Ready),
+    };
+    (capital(improvement.name()), Some(cost), lines, Some(status))
 }
 
 fn capital(name: &str) -> String {

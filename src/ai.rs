@@ -6,7 +6,8 @@
 //!    not. A kind it lacks a building for has it build that first; a building
 //!    up already is skipped. An upgrade goes on a claim it has held long
 //!    enough with its lot free, a mill where it pays most, a stockade or a
-//!    hotel nearest the enemy's fort; with none, the step is skipped. Recruits
+//!    hotel nearest the enemy's fort; with none, the step is skipped. A shop's
+//!    upgrade is bought once its shop stands, skipped before. Recruits
 //!    come out of its hotel nearest the enemy's fort, but with an enemy by its
 //!    own.
 //! 2. It defends: an enemy squad near its fort, or on or by a claim it holds,
@@ -32,6 +33,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::buildings::{self, Stage};
 use crate::economy;
+use crate::improvements::{self, Improvement};
 use crate::squads::{Kind, Order, Squad, Team};
 use crate::stances::Stance;
 use crate::{Event, World};
@@ -65,13 +67,14 @@ pub struct AiTuning {
     pub flee_below: f32,
 }
 
-/// A step of the computer's plan: written in `tuning.toml` as the kind's or
-/// the building's name.
+/// A step of the computer's plan: written in `tuning.toml` as the kind's, the
+/// building's or the shop's upgrade's name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Step {
     Recruit(Kind),
     Build(buildings::Kind),
+    Improve(Improvement),
 }
 
 /// What a squad of the computer was set to do.
@@ -360,6 +363,12 @@ fn recruit(world: &mut World, team: Team, events: &mut Vec<Event>) {
             None => true,
         },
         Step::Build(kind) => !free(world, kind) || buildings::build(world, team, kind, events),
+        // Skipped while its shop does not stand, or once bought.
+        Step::Improve(improvement) => {
+            !buildings::standing(&world.terrain, team, improvement.shop())
+                || improvements::left(&world.terrain, team, improvement).is_some()
+                || improvements::buy(world, team, improvement, events)
+        }
         Step::Recruit(kind) => {
             let missing = buildings::missing(&world.terrain, team, kind);
             if let Some(need) = missing.into_iter().find(|need| free(world, *need)) {
