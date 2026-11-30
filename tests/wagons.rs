@@ -262,19 +262,19 @@ fn a_wagon_that_falls_leaves_a_wreck() {
 fn wagons_are_recruited_from_the_panel_and_shown_by_their_hit_points() {
     let mut world = common::world("match");
     let money = world.economy.money(Team::Blue);
-    let locked = |world: &rts::World, kind| hud::button(world, Action::Recruit { kind }).label;
+    let locked = |world: &rts::World, kind| hud::button(world, 0, Action::Recruit { kind }).label;
     assert_eq!((locked(&world, Kind::Gunner), locked(&world, Kind::Gatling)), ("LIV".into(), "L+G".into()));
     let bt = world.tuning.buildings.clone();
     for kind in [rts::buildings::Kind::Livery, rts::buildings::Kind::Gunsmith] {
         rts::buildings::raise(&mut world.terrain, Team::Blue, kind, &bt);
     }
-    let gunner = hud::button(&world, Action::Recruit { kind: Kind::Gunner });
-    let gatling = hud::button(&world, Action::Recruit { kind: Kind::Gatling });
+    let gunner = hud::button(&world, 0, Action::Recruit { kind: Kind::Gunner });
+    let gatling = hud::button(&world, 0, Action::Recruit { kind: Kind::Gatling });
     assert_eq!((gunner.label.as_str(), gatling.label.as_str()), ("200", "260"));
     assert_eq!(gunner.enabled, money >= 200);
     assert_eq!(gatling.enabled, money >= 260);
     world.economy.money[0] = 500;
-    let button = hud::button(&world, Action::Recruit { kind: Kind::Gunner });
+    let button = hud::button(&world, 0, Action::Recruit { kind: Kind::Gunner });
     let c = button.rect.center();
     let events = click(&mut world, (c.x as i32, c.y as i32), false);
     let Some(Event::Recruited { squad: id, kind: Kind::Gunner, .. }) =
@@ -290,7 +290,7 @@ fn wagons_are_recruited_from_the_panel_and_shown_by_their_hit_points() {
     let n = run_until(&mut world, 300, |w| w.squad(id).is_some_and(|squad| squad.orders.is_empty()));
     assert!(n < 300, "the wagon rolled out of the gate");
 
-    world.control.selected = vec![id];
+    world.controls[0].selected = vec![id];
     let mut list = DrawList::new();
     world.draw(&mut list);
     let texts: Vec<&str> = list

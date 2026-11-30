@@ -195,7 +195,7 @@ fn throw(
             spot
         } else {
             let angle = rng.range_f32(-PI, PI);
-            spot + vec2(angle.cos(), angle.sin()) * tuning.tnt.scatter * rng.range_f32(0.4, 1.0)
+            spot + Vec2::from_angle(angle) * tuning.tnt.scatter * rng.range_f32(0.4, 1.0)
         };
         let squad = &mut squads[si];
         tnt::throw(tnt, squad.team, squad.id, from + vec2(0.0, -8.0), to, kt.damage, tick, &tuning.tnt);
@@ -253,7 +253,7 @@ pub fn step(
             for man in &mut squads[si].men {
                 let way = at - man.pos;
                 if way.length() > 1.0 {
-                    man.heading = wagons::turn(man.heading, way.y.atan2(way.x), turn);
+                    man.heading = wagons::turn(man.heading, way.angle(), turn);
                 }
             }
         }

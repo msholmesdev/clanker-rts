@@ -172,21 +172,21 @@ fn the_throw_button_then_a_left_click_sends_dynamiters_to_throw_there() {
     let mut world = common::world("dynamite");
     world.squads.retain(|squad| squad.team == Team::Blue);
     let id = ids(&world, Team::Blue)[0];
-    assert!(!hud::button(&world, Action::Throw).enabled, "greyed with nothing selected");
+    assert!(!hud::button(&world, 0, Action::Throw).enabled, "greyed with nothing selected");
     click_on(&mut world, id, false);
-    let button = hud::button(&world, Action::Throw);
+    let button = hud::button(&world, 0, Action::Throw);
     assert!(button.enabled, "{button:?}");
     let press = (button.rect.x as i32 + 8, button.rect.y as i32 + 6);
 
     // A right click puts the throw away and orders nothing.
     click(&mut world, press, false);
-    assert!(world.control.aiming);
+    assert!(world.controls[0].aiming);
     let events = right_click(&mut world, (100, 100), false);
-    assert!(!world.control.aiming && events.is_empty(), "{events:?}");
+    assert!(!world.controls[0].aiming && events.is_empty(), "{events:?}");
     assert!(world.squad(id).unwrap().orders.is_empty());
 
     click(&mut world, press, false);
-    assert!(world.control.aiming);
+    assert!(world.controls[0].aiming);
     let mut list = DrawList::new();
     world.draw(&mut list);
     let hud_text: Vec<String> = list
@@ -203,9 +203,9 @@ fn the_throw_button_then_a_left_click_sends_dynamiters_to_throw_there() {
     let spot = world.squad(id).unwrap().pos + vec2(-120.0, 10.0);
     let p = screen(&world, spot);
     let events = click(&mut world, p, false);
-    assert!(!world.control.aiming);
+    assert!(!world.controls[0].aiming);
     assert!(events.contains(&Event::Ordered { squads: 1, attack: true }), "{events:?}");
-    let spot = world.control.marker.as_ref().unwrap().pos;
+    let spot = world.controls[0].marker.as_ref().unwrap().pos;
     assert_eq!(world.squad(id).unwrap().orders, [Order::Throw { at: spot, left: 4 }]);
 
     let mut events = Vec::new();
@@ -236,8 +236,8 @@ fn the_throw_button_then_a_left_click_sends_dynamiters_to_throw_there() {
 #[test]
 fn the_throw_button_is_grey_with_only_gunmen_selected() {
     let mut world = common::world("crowd");
-    world.control.selected = ids(&world, Team::Blue);
-    assert!(!hud::button(&world, Action::Throw).enabled);
+    world.controls[0].selected = ids(&world, Team::Blue);
+    assert!(!hud::button(&world, 0, Action::Throw).enabled);
 }
 
 #[test]
@@ -252,7 +252,7 @@ fn a_right_click_on_an_enemy_by_dynamiters_throws_at_it() {
     for man in &mut squad.men {
         man.pos += back;
     }
-    world.control.selected = vec![id];
+    world.controls[0].selected = vec![id];
     common::steps(&mut world, Input::NONE, 2);
     right_on(&mut world, red, false);
     assert_eq!(world.squad(id).unwrap().orders, [Order::Attack { squad: red }]);
@@ -286,7 +286,7 @@ fn tnt_breaks_a_fort_faster_than_rifles() {
         world.squads.clear();
         let fort = world.terrain.fort(Team::Red).pos;
         world.spawn(Team::Blue, kind, fort + vec2(64.0, 0.0));
-        world.control.selected.clear();
+        world.controls[0].selected.clear();
         steps(&mut world, Input::NONE, 900);
         world.tuning.forts.hp - world.terrain.fort(Team::Red).hp
     };

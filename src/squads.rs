@@ -356,7 +356,7 @@ pub fn step(squads: &mut [Squad], terrain: &Terrain, arms: &[SquadsTuning; 2]) {
                 }
                 let moved = man.pos - before;
                 if squad.kind.wagon() && moved.length() > pace * 0.25 {
-                    man.heading = wagons::turn(man.heading, moved.y.atan2(moved.x), tuning.wagon_turn * DT);
+                    man.heading = wagons::turn(man.heading, moved.angle(), tuning.wagon_turn * DT);
                 }
             } else {
                 man.walk = 0;
@@ -379,7 +379,7 @@ fn back_off(pos: &mut Vec2, from: Vec2, step: f32, terrain: &Terrain) -> bool {
     }
     // Straight away, then a little and a lot to either side.
     for turn in [0.0f32, 0.6, -0.6, 1.2, -1.2, 1.6, -1.6] {
-        let (sin, cos) = turn.sin_cos();
+        let (sin, cos) = trig::sin_cos(turn);
         let way = vec2(away.x * cos - away.y * sin, away.x * sin + away.y * cos);
         // Room for the wagon a little way on, not only the next step.
         if terrain.open(*pos + way * 14.0) && terrain.open(*pos + way * step) {

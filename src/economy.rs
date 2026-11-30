@@ -265,7 +265,7 @@ fn draw_stakes(d: &mut DrawList, claim: &Claim, lot: &Building, radius: f32, bui
     let r = radius + 4.0;
     for k in (0..N).take(count as usize) {
         let a = k as f32 * std::f32::consts::TAU / N as f32;
-        let (x, y) = (a.cos(), a.sin());
+        let (y, x) = trig::sin_cos(a);
         if (y < -0.5 && x.abs() < 0.6) || (y > 0.9) {
             continue;
         }

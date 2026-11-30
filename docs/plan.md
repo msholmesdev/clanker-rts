@@ -4,6 +4,8 @@
 
 Written by session 10, 2026-11-29. Read this first, then the milestone in hand.
 
+- Multiplayer (session 14, 2026-11-29, at the owner's word, "multiplayer was added to the clanker engine, can you implement it"): two players over the engine's lockstep (A97), seat 0 blue and seat 1 red, each with its own camera, selection, groups, panel and tooltips. Red's computer plays red until seat 1 gives any input, then gives it over for good. See "Multiplayer as built" at the end, which says how to play a match. Played by two windows on this machine through a local server, untouched by a person: no desync; the owner has not played a match.
+
 - **M9, claim upgrades**, is done (see "M9 as built" at the end): every milestone the owner has asked for is built. Next is what the owner finds when they play, and the open items of M9.
 - Shop upgrades (session 12, 2026-11-29, at the owner's word, "upgrades to each shop we unlock"): see "Shop upgrades as built" at the end. Two a building by the fort, bought with the shop selected (a click on it), coming in 10 s, lost when the shop burns. The owner has not played them; the costs and numbers are first guesses.
 - Tooltips (session 11, 2026-11-29, at the owner's word): the panel button under the pointer shows a box over the view above it, `src/tooltips.rs`: the building, upgrade, kind of squad or order, its cost (red when short), what it does with the tuning's numbers, and a status line, green when it can be had, gold while it goes up, red with why not (money short by how much, the buildings it needs, the seconds left to hold the claim, the upgrade already on the lot). Only in play, not while a box is dragged; no hover delay. The 8x8 font is the engine's only one, so a line is at most about 35 characters. `tests/tooltips.rs`.
@@ -381,3 +383,34 @@ Open:
 - No sound when one is bought or comes, and no mark on the shop's sprite that it has them.
 - The computer buys every upgrade in its plan's order and never chooses by what the enemy fields.
 
+## Multiplayer as built
+
+Session 14, 2026-11-29, at the owner's word, from the engine's A97 (lockstep through SpacetimeDB). `cargo test` (133 tests, and the three ignored) and `cargo lint` pass; `cargo sim check` over `match` 1800 frames and over a match of two tracks, and `cargo sim fuzz` of 40 runs over `match`, which presses buttons for both seats, pass.
+
+To play a match, on one machine or two (the guide's "Multiplayer" has the rest):
+
+1. `spacetime start --listen-addr 127.0.0.1:3000`, in a terminal of its own; for another machine, an address it can reach.
+2. Once, and after the engine's module changes: `spacetime publish --server local --module-path ../clanker-engine/crates/net/module --yes clanker-lockstep`.
+3. Blue: `cargo play --connect http://127.0.0.1:3000`, which prints the match's number. Red: `cargo play --connect http://127.0.0.1:3000 --join N --out out/live2`. Both must run the same build: the match carries the maker's seed and tuning.
+
+Decided:
+
+- `Game::PLAYERS` is 2 and `step_players` is the step; `step` is seat 0's input with seat 1 holding nothing, so every test, script and route of one player runs as it did. A script gives seat 1 a track after `|`: `cargo sim run --set start=match --input "wait:60 | @240,120:5 mouse_left@330,110:2" --seat 1 --shot end` draws it as red sees it.
+- `World.controls`, a `Control` a seat by `Team::index`, holds what was the player's alone: the camera, the pointer, the selection, the groups, the box, the marker, the throw aimed, the fort, claim or shop selected, and now the previous input (`Control.prev`, which was `World.prev_input`), the side (`Control.team`) and whether the seat has given any input (`Control.played`). `control.rs`, `hud.rs` and `tooltips.rs` take the seat, and say blue for seat 0 and red for seat 1. `draw_seat` draws the world through the seat's camera with its marks and its panel; `draw` is seat 0's.
+- In play, each seat's hand moves its camera, selects and orders, seat 0 then seat 1, and then each seat's panel button is done, seat 0 then seat 1, each panel's buttons as they stood before either moved. Either seat starts the title, pauses, resumes and leaves the end.
+- Red's computer gives way: the first step seat 1's input is anything but `Input::NONE` (a button, a key, the pointer over its window), `ai.sides[red].on` goes off and its duties are dropped, for good; it carries across a new match from the end. An invariant holds it. Blue's computer, in self-play, is untouched by seat 0: it plays beside the player as it always has. The title says who rides for red: a second player, the computer, or no one; red's seat reads "You ride for red, against blue".
+- Red's camera starts at the twin of blue's view, at its own fort in a match. The end says each seat's own win or loss: "THE BLUE FORT BURNS" for red.
+- Red's panel shows red recruits: `Kind::icon` takes the team; the wagons' panel icons are `icon_gunner_blue` and `icon_gatling_blue` in `ui.sprites`, and `scripts/team_colors.py` writes their red twins in `ui_red.sprites`.
+- The engine's trig (rule 9): every `sin`, `cos`, `sin_cos` and `atan2` of the game is `engine::trig`'s or `Vec2::angle`/`from_angle`, and `clippy.toml` has the engine's `disallowed-methods`, so `cargo lint` refuses the platform's. It changed a throw's scatter and a wagon's heading in the last bits; the route still wins and the tests hold.
+- `tools/Cargo.toml` turns on `play`'s `net` feature, off in the browser build, where the SDK would need its `browser` feature; the engine is pinned at c616277, past A97.
+- `tests/seats.rs`: red's computer until seat 1's input and none after; a match with seat 1 empty the same as one of one player; each seat selecting and ordering only its side's squads, both on one step; seat 1 recruiting for red from its panel; each seat's camera, money and end; either seat pausing; and the engine's determinism and restore checks over a match of two tracks.
+- Played on this machine on 2026-11-29: a local server, `clanker-lockstep` published, two `play` windows in match 4, seats 0 and 1, about 45 s on the title with no input and no desync; seat 1's session file replays under `sim run --from` with its hashes matching.
+
+Open:
+
+- The sounds are blue's: `Game::sound` sees an event, not the seat, so red's seat hears blue's ricochets, recruits, hammers, and the win when blue wins. It needs the engine to know the seat a sound is played for, or events that carry it.
+- No person has played a match of two: the two windows above stood on the title. The owner should play one, on one machine first.
+- There is no fog: each side sees all of the other's, as against the computer.
+- A seat that drops stalls the match (the engine's A97 leaves it so); the game has no way to hand a dropped side back to its computer, and no chat or ready check on the title: either seat's click starts the match.
+- Not in the browser: the shipped web page and the `player` have no `--connect`.
+- A frame where a box was dragged and squads move has one color off the palette (`look` of `sim run`), on either seat; the commit before this change has it too.

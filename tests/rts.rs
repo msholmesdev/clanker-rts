@@ -41,9 +41,9 @@ fn the_title_waits_for_a_click_or_start_and_start_pauses_play() {
     common::step(&mut world, Input { start: true, ..Input::NONE });
     assert_eq!(world.screen, Screen::Paused);
     // Paused, nothing moves: the camera stays under the keys.
-    let camera = world.control.camera;
+    let camera = world.controls[0].camera;
     common::steps(&mut world, Input { right: true, ..Input::NONE }, 20);
-    assert_eq!(world.control.camera, camera);
+    assert_eq!(world.controls[0].camera, camera);
     common::step(&mut world, Input { start: true, ..Input::NONE });
     assert_eq!(world.screen, Screen::Play);
 

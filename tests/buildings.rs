@@ -51,19 +51,19 @@ fn every_fort_has_a_lot_of_each_kind_on_solid_ground_by_it() {
 fn a_click_on_the_fort_shows_the_build_buttons_and_a_building_goes_up_for_its_cost() {
     let mut world = common::world("match");
     let bt = world.tuning.buildings.clone();
-    assert!(!hud::buttons(&world).iter().any(is_build), "no build buttons with nothing selected");
+    assert!(!hud::buttons(&world, 0).iter().any(is_build), "no build buttons with nothing selected");
     // A click on one of its lots selects the fort.
     let lot = building(&world, Team::Blue, Kind::Saloon).pos;
     let p = screen(&world, lot);
     click(&mut world, p, false);
-    assert!(world.control.fort && world.control.selected.is_empty());
-    let builds: Vec<Button> = hud::buttons(&world).into_iter().filter(is_build).collect();
+    assert!(world.controls[0].fort && world.controls[0].selected.is_empty());
+    let builds: Vec<Button> = hud::buttons(&world, 0).into_iter().filter(is_build).collect();
     assert_eq!(builds.len(), 4);
     for pair in builds.windows(2) {
         assert!(pair[0].rect.right() < pair[1].rect.x, "{builds:?}");
     }
     let money = world.economy.money(Team::Blue);
-    let button = hud::button(&world, Action::Build { building: Kind::Gunsmith });
+    let button = hud::button(&world, 0, Action::Build { building: Kind::Gunsmith });
     assert!(button.enabled && button.label == bt.gunsmith.to_string(), "{button:?}");
     let events = press(&mut world, &button);
     assert!(
@@ -74,22 +74,22 @@ fn a_click_on_the_fort_shows_the_build_buttons_and_a_building_goes_up_for_its_co
     assert_eq!(World::sound(&Event::Built { building: 0, team: Team::Blue, kind: Kind::Gunsmith }), Some("hammer"));
     let rising = building(&world, Team::Blue, Kind::Gunsmith);
     assert!(matches!(rising.stage, Stage::Rising { .. }) && rising.hp < bt.hp / 5.0, "{rising:?}");
-    let button = hud::button(&world, Action::Build { building: Kind::Gunsmith });
+    let button = hud::button(&world, 0, Action::Build { building: Kind::Gunsmith });
     assert!(!button.enabled && button.label.ends_with('%'), "{button:?}");
     // Riflemen wait for it.
-    assert_eq!(hud::button(&world, Action::Recruit { kind: squads::Kind::Rifleman }).label, "GUN");
+    assert_eq!(hud::button(&world, 0, Action::Recruit { kind: squads::Kind::Rifleman }).label, "GUN");
 
     let n = run_until(&mut world, bt.build_steps + 10, |w| buildings::standing(&w.terrain, Team::Blue, Kind::Gunsmith));
     assert!(n + 2 >= bt.build_steps && n <= bt.build_steps, "up in {n} steps");
     assert_eq!(building(&world, Team::Blue, Kind::Gunsmith).hp, bt.hp);
-    assert_eq!(hud::button(&world, Action::Build { building: Kind::Gunsmith }).label, "OK");
-    let rifle = hud::button(&world, Action::Recruit { kind: squads::Kind::Rifleman });
+    assert_eq!(hud::button(&world, 0, Action::Build { building: Kind::Gunsmith }).label, "OK");
+    let rifle = hud::button(&world, 0, Action::Recruit { kind: squads::Kind::Rifleman });
     assert_eq!(rifle.label, world.tuning.squads.rifleman.cost.to_string());
 
     // A box dragged elsewhere puts the fort away, and its buttons.
     drag(&mut world, (300, 40), (340, 80), false);
-    assert!(!world.control.fort);
-    assert!(!hud::buttons(&world).iter().any(is_build));
+    assert!(!world.controls[0].fort);
+    assert!(!hud::buttons(&world, 0).iter().any(is_build));
 }
 
 #[test]
@@ -100,13 +100,13 @@ fn each_kind_needs_its_buildings_the_gatling_both() {
     let mut recruits = |world: &mut World, kind| economy::recruit(world, Team::Blue, kind, &mut events).is_some();
     for kind in [squads::Kind::Rifleman, squads::Kind::Dynamiter, squads::Kind::Gunner, squads::Kind::Gatling] {
         assert!(!recruits(&mut world, kind), "{kind:?} with no buildings");
-        assert!(!hud::button(&world, Action::Recruit { kind }).enabled);
+        assert!(!hud::button(&world, 0, Action::Recruit { kind }).enabled);
     }
     assert!(recruits(&mut world, squads::Kind::Pistolero), "pistoleros come from the fort");
     let bt = world.tuning.buildings.clone();
     buildings::raise(&mut world.terrain, Team::Blue, Kind::Gunsmith, &bt);
     assert!(recruits(&mut world, squads::Kind::Rifleman));
-    assert_eq!(hud::button(&world, Action::Recruit { kind: squads::Kind::Gatling }).label, "LIV");
+    assert_eq!(hud::button(&world, 0, Action::Recruit { kind: squads::Kind::Gatling }).label, "LIV");
     assert!(!recruits(&mut world, squads::Kind::Gatling), "the Gatling needs the livery too");
     buildings::raise(&mut world.terrain, Team::Blue, Kind::Livery, &bt);
     assert!(recruits(&mut world, squads::Kind::Gunner) && recruits(&mut world, squads::Kind::Gatling));
@@ -165,9 +165,9 @@ fn a_right_click_on_an_enemy_building_sends_the_selected_to_burn_it() {
     // Blue riflemen west of red's saloon, out of range of it and of red's fort.
     let at = world.terrain.nearest_open(saloon.pos + vec2(-150.0, 0.0));
     let blue = world.spawn(Team::Blue, squads::Kind::Rifleman, at);
-    world.control.selected = vec![blue];
+    world.controls[0].selected = vec![blue];
     world.check_invariants().expect("the riflemen stand on open ground");
-    world.control.camera = view::centered_on(saloon.pos + vec2(-60.0, 0.0));
+    world.controls[0].camera = view::centered_on(saloon.pos + vec2(-60.0, 0.0));
     let events = common::right_at(&mut world, saloon.pos, false);
     assert!(events.contains(&Event::Ordered { squads: 1, attack: true }), "{events:?}");
     assert_eq!(world.squad(blue).unwrap().orders, [Order::Raze { building: saloon.id }]);
@@ -232,7 +232,7 @@ fn a_saloon_makes_recruits_cheaper_and_men_come_back_quicker() {
     assert!(with <= mend / 2 + 1, "{with} steps with a saloon");
     let cheaper = (cost as f32 * bt.saloon_cost).round() as u32;
     assert_eq!(buildings::recruit_cost(&world, Team::Blue, squads::Kind::Pistolero), cheaper);
-    assert_eq!(hud::button(&world, Action::Recruit { kind: squads::Kind::Pistolero }).label, cheaper.to_string());
+    assert_eq!(hud::button(&world, 0, Action::Recruit { kind: squads::Kind::Pistolero }).label, cheaper.to_string());
     let money = world.economy.money(Team::Blue);
     let mut events = Vec::new();
     economy::recruit(&mut world, Team::Blue, squads::Kind::Pistolero, &mut events).expect("recruited");

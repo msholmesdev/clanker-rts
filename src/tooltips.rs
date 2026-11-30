@@ -79,24 +79,25 @@ impl Tooltip {
     }
 }
 
-/// The tooltip of the button under the pointer, while the match is played and
-/// no box is being dragged.
-pub fn tooltip(world: &World) -> Option<Tooltip> {
-    if world.screen != Screen::Play || world.control.drag.is_some() {
+/// The tooltip of the button of `seat`'s panel under its pointer, while the
+/// match is played and no box is being dragged.
+pub fn tooltip(world: &World, seat: usize) -> Option<Tooltip> {
+    let control = &world.controls[seat];
+    if world.screen != Screen::Play || control.drag.is_some() {
         return None;
     }
-    let pointer = world.control.pointer?;
-    let button = hud::buttons(world).into_iter().find(|button| button.contains(pointer))?;
-    Some(of(world, &button))
+    let pointer = control.pointer?;
+    let button = hud::buttons(world, seat).into_iter().find(|button| button.contains(pointer))?;
+    Some(of(world, seat, &button))
 }
 
-/// The tooltip of `button`.
-pub fn of(world: &World, button: &Button) -> Tooltip {
+/// The tooltip of `button`, of `seat`'s panel.
+pub fn of(world: &World, seat: usize, button: &Button) -> Tooltip {
     let (title, cost, lines, status) = match button.action {
-        Action::Recruit { kind } => recruit(world, kind),
-        Action::Build { building } => build(world, building),
-        Action::Upgrade { kind } => upgrade(world, kind),
-        Action::Improve { improvement } => improve(world, improvement),
+        Action::Recruit { kind } => recruit(world, seat, kind),
+        Action::Build { building } => build(world, seat, building),
+        Action::Upgrade { kind } => upgrade(world, seat, kind),
+        Action::Improve { improvement } => improve(world, seat, improvement),
         Action::Stop => order("Stop", "Drop every order; stay put.", button.enabled),
         Action::Throw => order("Throw TNT", "Then left-click the spot.", button.enabled),
         Action::Stance => order("Stance", "Hold: stay. Fight: chase. Flee.", button.enabled),
@@ -125,13 +126,14 @@ fn blurb(kind: squads::Kind) -> &'static str {
     }
 }
 
-fn recruit(world: &World, kind: squads::Kind) -> Parts {
+fn recruit(world: &World, seat: usize, kind: squads::Kind) -> Parts {
+    let team = Team::of_seat(seat);
     let kt = world.tuning.squads.of(kind);
-    let cost = buildings::recruit_cost(world, Team::Blue, kind);
+    let cost = buildings::recruit_cost(world, team, kind);
     let body = if kind.wagon() { format!("{} hp", kt.hp) } else { format!("{} men, {} hp each", kt.men, kt.hp) };
     let lines = vec![blurb(kind).to_string(), format!("{body}, range {}", kt.range)];
-    let missing = buildings::missing(&world.terrain, Team::Blue, kind);
-    let money = world.economy.money(Team::Blue);
+    let missing = buildings::missing(&world.terrain, team, kind);
+    let money = world.economy.money(team);
     let status = if !missing.is_empty() {
         let names: Vec<&str> = missing.iter().map(|kind| kind.name()).collect();
         Some((format!("Needs the {}", names.join(" and ")), Tone::Blocked))
@@ -169,10 +171,11 @@ fn does(world: &World, kind: Kind) -> Vec<String> {
 }
 
 /// The status of a lot that is free, by the money.
-fn affordable(world: &World, kind: Kind, verb: &str) -> (String, Tone) {
+fn affordable(world: &World, seat: usize, kind: Kind, verb: &str) -> (String, Tone) {
+    let team = Team::of_seat(seat);
     let cost = world.tuning.buildings.cost(kind);
-    let money = world.economy.money(Team::Blue);
-    if world.terrain.fort(Team::Blue).hp <= 0.0 {
+    let money = world.economy.money(team);
+    if world.terrain.fort(team).hp <= 0.0 {
         ("The fort has fallen".to_string(), Tone::Blocked)
     } else if money < cost {
         (format!("Need ${} more", cost - money), Tone::Blocked)
@@ -188,28 +191,30 @@ fn rising(world: &World, left: u32) -> (String, Tone) {
     (format!("Going up: {done}%, {} s left", left.div_ceil(60)), Tone::Busy)
 }
 
-fn build(world: &World, kind: Kind) -> Parts {
+fn build(world: &World, seat: usize, kind: Kind) -> Parts {
+    let team = Team::of_seat(seat);
     let cost = world.tuning.buildings.cost(kind);
-    let status = buildings::of(&world.terrain, Team::Blue, kind).map(|building| match building.stage {
-        Stage::Lot => affordable(world, kind, "build"),
-        Stage::Ruin => affordable(world, kind, "build again"),
+    let status = buildings::of(&world.terrain, team, kind).map(|building| match building.stage {
+        Stage::Lot => affordable(world, seat, kind, "build"),
+        Stage::Ruin => affordable(world, seat, kind, "build again"),
         Stage::Rising { left } => rising(world, left),
         Stage::Standing => ("Standing: click it for upgrades".to_string(), Tone::Ready),
     });
     (capital(kind.name()), Some(cost), does(world, kind), status)
 }
 
-fn upgrade(world: &World, kind: Kind) -> Parts {
+fn upgrade(world: &World, seat: usize, kind: Kind) -> Parts {
+    let team = Team::of_seat(seat);
     let bt = &world.tuning.buildings;
     let cost = bt.cost(kind);
     let mut lines = does(world, kind);
     lines.push("One a claim; burns if it's lost.".to_string());
-    let status = world.control.claim.and_then(|claim| {
+    let status = world.controls[seat].claim.and_then(|claim| {
         let lot = buildings::lot_of(&world.terrain, claim)?;
-        let left = buildings::hold_left(&world.terrain, Team::Blue, claim, bt).unwrap_or(0);
+        let left = buildings::hold_left(&world.terrain, team, claim, bt).unwrap_or(0);
         Some(match lot.stage {
             Stage::Lot | Stage::Ruin if left > 0 => (format!("Hold the claim {} s more", left.div_ceil(60)), Tone::Blocked),
-            Stage::Lot | Stage::Ruin => affordable(world, kind, "build"),
+            Stage::Lot | Stage::Ruin => affordable(world, seat, kind, "build"),
             _ if lot.kind != kind => (format!("The claim has a {}", lot.kind.name()), Tone::Blocked),
             Stage::Rising { left } => rising(world, left),
             Stage::Standing => ("Standing".to_string(), Tone::Ready),
@@ -218,19 +223,20 @@ fn upgrade(world: &World, kind: Kind) -> Parts {
     (capital(kind.name()), Some(cost), lines, status)
 }
 
-fn improve(world: &World, improvement: Improvement) -> Parts {
+fn improve(world: &World, seat: usize, improvement: Improvement) -> Parts {
+    let team = Team::of_seat(seat);
     let it = &world.tuning.improvements;
     let cost = it.cost(improvement);
     let mut lines = improvement.does(it);
     lines.push(format!("Lost if the {} burns.", improvement.shop().name()));
-    let money = world.economy.money(Team::Blue);
-    let status = match improvements::left(&world.terrain, Team::Blue, improvement) {
+    let money = world.economy.money(team);
+    let status = match improvements::left(&world.terrain, team, improvement) {
         Some(0) => ("Bought".to_string(), Tone::Ready),
         Some(left) => {
             let done = 100 - left * 100 / it.order_steps.max(1);
             (format!("On its way: {done}%, {} s left", left.div_ceil(60)), Tone::Busy)
         }
-        None if world.terrain.fort(Team::Blue).hp <= 0.0 => ("The fort has fallen".to_string(), Tone::Blocked),
+        None if world.terrain.fort(team).hp <= 0.0 => ("The fort has fallen".to_string(), Tone::Blocked),
         None if money < cost => (format!("Need ${} more", cost - money), Tone::Blocked),
         None => (format!("Click: buy, {} s to come", it.order_steps.div_ceil(60)), Tone::Ready),
     };
@@ -242,9 +248,11 @@ fn capital(name: &str) -> String {
     chars.next().map_or_else(String::new, |first| first.to_ascii_uppercase().to_string() + chars.as_str())
 }
 
-/// The tooltip under the pointer, if any, over everything but the pointer.
-pub fn draw(d: &mut DrawList, world: &World) {
-    let Some(tip) = tooltip(world) else { return };
+/// The tooltip under `seat`'s pointer, if any, over everything but the
+/// pointer.
+pub fn draw(d: &mut DrawList, world: &World, seat: usize) {
+    let team = Team::of_seat(seat);
+    let Some(tip) = tooltip(world, seat) else { return };
     let frame = tip.frame();
     d.rect(frame, INK).tag("tooltip", 0);
     d.rect_outline(frame, EDGE).tag("tooltip", 0);
@@ -256,7 +264,7 @@ pub fn draw(d: &mut DrawList, world: &World) {
     d.text(vec2(x, y), tip.title.as_str(), GOLD).tag("tooltip", 0);
     if let Some(cost) = tip.cost {
         let at = x + (tip.title.len() + 2) as f32 * 8.0;
-        let short = world.economy.money(Team::Blue) < cost;
+        let short = world.economy.money(team) < cost;
         d.text(vec2(at, y), format!("${cost}"), if short { BAD } else { TEXT }).tag("tooltip", 0);
     }
     for line in &tip.lines {

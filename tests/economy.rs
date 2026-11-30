@@ -157,7 +157,7 @@ fn the_recruit_button_buys_a_squad_that_walks_out_of_the_gate_and_greys_when_sho
         t.squads.rifleman.cost = 120;
     });
     let before = ids(&world, Team::Blue);
-    let pistol = hud::button(&world, Action::Recruit { kind: Kind::Pistolero });
+    let pistol = hud::button(&world, 0, Action::Recruit { kind: Kind::Pistolero });
     assert!(pistol.enabled && pistol.label == "100", "{pistol:?}");
     let p = (pistol.rect.x as i32 + 8, pistol.rect.y as i32 + 8);
     let events = click(&mut world, p, false);
@@ -181,15 +181,15 @@ fn the_recruit_button_buys_a_squad_that_walks_out_of_the_gate_and_greys_when_sho
 
     // 120 left: the riflemen at 120 still, once there is a gunsmith, the
     // pistoleros too, then neither.
-    let rifle = hud::button(&world, Action::Recruit { kind: Kind::Rifleman });
+    let rifle = hud::button(&world, 0, Action::Recruit { kind: Kind::Rifleman });
     assert!(!rifle.enabled && rifle.label == "GUN", "{rifle:?}");
     let bt = world.tuning.buildings.clone();
     rts::buildings::raise(&mut world.terrain, Team::Blue, rts::buildings::Kind::Gunsmith, &bt);
-    let rifle = hud::button(&world, Action::Recruit { kind: Kind::Rifleman });
+    let rifle = hud::button(&world, 0, Action::Recruit { kind: Kind::Rifleman });
     assert!(rifle.enabled);
     click(&mut world, (rifle.rect.x as i32 + 8, rifle.rect.y as i32 + 8), false);
     assert_eq!(world.economy.money(Team::Blue), 0);
-    assert!(!hud::button(&world, Action::Recruit { kind: Kind::Pistolero }).enabled, "greyed when short");
+    assert!(!hud::button(&world, 0, Action::Recruit { kind: Kind::Pistolero }).enabled, "greyed when short");
     let count = world.squads_of(Team::Blue).count();
     let events = click(&mut world, p, false);
     assert_eq!(world.squads_of(Team::Blue).count(), count, "a grey button does nothing");

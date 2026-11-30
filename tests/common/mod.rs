@@ -25,7 +25,7 @@ pub fn steps(world: &mut World, input: Input, n: u32) -> Vec<Event> {
 
 /// The canvas pixel over a world point, with the camera as it is.
 pub fn screen(world: &World, p: Vec2) -> (i32, i32) {
-    let s = p - world.control.camera;
+    let s = p - world.controls[0].camera;
     (s.x.floor() as i32, s.y.floor() as i32)
 }
 

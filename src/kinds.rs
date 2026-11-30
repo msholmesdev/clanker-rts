@@ -8,9 +8,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Team {
-    /// The player, on the left of the map.
+    /// Seat 0, the player, on the left of the map.
     Blue,
-    /// The computer, on the right.
+    /// Seat 1, on the right: the computer, until a person in seat 1 gives
+    /// input.
     Red,
 }
 
@@ -32,11 +33,26 @@ impl Team {
         }
     }
 
+    /// 0 for blue and 1 for red, the index of its side in a pair and its
+    /// player's seat.
     pub fn index(self) -> usize {
         match self {
             Team::Blue => 0,
             Team::Red => 1,
         }
+    }
+
+    /// "blue" or "red".
+    pub fn name(self) -> &'static str {
+        match self {
+            Team::Blue => "blue",
+            Team::Red => "red",
+        }
+    }
+
+    /// The side the player in `seat` plays: 0 blue, 1 red.
+    pub fn of_seat(seat: usize) -> Team {
+        if seat == 0 { Team::Blue } else { Team::Red }
     }
 
     /// The team's color on the minimap, the rings and the bars.
@@ -92,13 +108,15 @@ impl Kind {
         }
     }
 
-    /// Its picture on the panel, blue, its origin at the bottom middle: a man,
-    /// or a small wagon side on.
-    pub fn icon(self) -> &'static str {
-        match self {
-            Kind::Gunner => "icon_gunner",
-            Kind::Gatling => "icon_gatling",
-            kind => kind.sprite(Team::Blue),
+    /// Its picture on the panel, in the team's colors, its origin at the
+    /// bottom middle: a man, or a small wagon side on.
+    pub fn icon(self, team: Team) -> &'static str {
+        match (self, team) {
+            (Kind::Gunner, Team::Blue) => "icon_gunner_blue",
+            (Kind::Gunner, Team::Red) => "icon_gunner_red",
+            (Kind::Gatling, Team::Blue) => "icon_gatling_blue",
+            (Kind::Gatling, Team::Red) => "icon_gatling_red",
+            (kind, team) => kind.sprite(team),
         }
     }
 

@@ -14,11 +14,11 @@ fn a_click_on_a_squad_selects_it_and_a_click_on_nothing_clears() {
     let mut world = common::world("crowd");
     let blue = ids(&world, Team::Blue);
     click_on(&mut world, blue[2], false);
-    assert_eq!(world.control.selected, [blue[2]]);
+    assert_eq!(world.controls[0].selected, [blue[2]]);
     click_on(&mut world, blue[4], false);
-    assert_eq!(world.control.selected, [blue[4]], "a click without Shift replaces");
+    assert_eq!(world.controls[0].selected, [blue[4]], "a click without Shift replaces");
     click(&mut world, (20, 20), false);
-    assert!(world.control.selected.is_empty(), "a click on bare ground clears");
+    assert!(world.controls[0].selected.is_empty(), "a click on bare ground clears");
 }
 
 #[test]
@@ -28,16 +28,16 @@ fn shift_click_adds_a_squad_and_takes_a_selected_one_out() {
     click_on(&mut world, blue[0], false);
     click_on(&mut world, blue[1], true);
     click_on(&mut world, blue[3], true);
-    assert_eq!(world.control.selected, [blue[0], blue[1], blue[3]]);
+    assert_eq!(world.controls[0].selected, [blue[0], blue[1], blue[3]]);
     click_on(&mut world, blue[1], true);
-    assert_eq!(world.control.selected, [blue[0], blue[3]]);
+    assert_eq!(world.controls[0].selected, [blue[0], blue[3]]);
 }
 
 #[test]
 fn a_box_selects_the_blue_squads_in_it_and_never_red_ones() {
     let mut world = common::world("skirmish");
     drag(&mut world, (2, 2), (470, 225), false);
-    assert_eq!(world.control.selected, ids(&world, Team::Blue));
+    assert_eq!(world.controls[0].selected, ids(&world, Team::Blue));
 
     let mut world = common::world("crowd");
     let blue = ids(&world, Team::Blue);
@@ -46,13 +46,13 @@ fn a_box_selects_the_blue_squads_in_it_and_never_red_ones() {
     let from = screen(&world, top + vec2(-20.0, -20.0));
     let to = screen(&world, top + vec2(100.0, 8.0));
     drag(&mut world, from, to, false);
-    assert_eq!(world.control.selected, blue[..3]);
+    assert_eq!(world.controls[0].selected, blue[..3]);
     // Shift adds the bottom row.
     let bottom = world.squad(blue[3]).unwrap().pos;
     let from = screen(&world, bottom + vec2(-20.0, -20.0));
     let to = screen(&world, bottom + vec2(100.0, 8.0));
     drag(&mut world, from, to, true);
-    assert_eq!(world.control.selected, blue);
+    assert_eq!(world.controls[0].selected, blue);
 }
 
 #[test]
@@ -67,15 +67,15 @@ fn ctrl_and_a_digit_keep_a_group_the_digit_selects_it_and_shift_adds_it() {
     click_on(&mut world, blue[5], false);
     step(&mut world, Input { ctrl: true, digit_2: true, ..rest });
     step(&mut world, rest);
-    assert_eq!(world.control.groups[1], [blue[0], blue[1]]);
-    assert_eq!(world.control.groups[2], [blue[5]]);
+    assert_eq!(world.controls[0].groups[1], [blue[0], blue[1]]);
+    assert_eq!(world.controls[0].groups[2], [blue[5]]);
 
     step(&mut world, Input { digit_1: true, ..rest });
     step(&mut world, rest);
-    assert_eq!(world.control.selected, [blue[0], blue[1]]);
+    assert_eq!(world.controls[0].selected, [blue[0], blue[1]]);
     step(&mut world, Input { shift: true, digit_2: true, ..rest });
     step(&mut world, rest);
-    assert_eq!(world.control.selected, [blue[0], blue[1], blue[5]]);
+    assert_eq!(world.controls[0].selected, [blue[0], blue[1], blue[5]]);
 }
 
 #[test]
@@ -153,15 +153,15 @@ fn a_right_click_on_an_enemy_squad_orders_an_attack_on_it() {
 #[test]
 fn the_keys_and_the_pointer_at_an_edge_move_the_camera_within_the_world() {
     let mut world = common::world("skirmish");
-    let camera = world.control.camera;
+    let camera = world.controls[0].camera;
     steps(&mut world, Input { right: true, ..Input::NONE }, 30);
-    assert!((world.control.camera.x - camera.x - 150.0).abs() < 1.0, "{:?}", world.control.camera);
+    assert!((world.controls[0].camera.x - camera.x - 150.0).abs() < 1.0, "{:?}", world.controls[0].camera);
     steps(&mut world, at((200, 0)), 30);
-    assert!(world.control.camera.y < camera.y - 100.0, "the top edge moves it up");
+    assert!(world.controls[0].camera.y < camera.y - 100.0, "the top edge moves it up");
     steps(&mut world, Input { left: true, up: true, ..Input::NONE }, 600);
-    assert_eq!(world.control.camera, Vec2::ZERO, "it stops at the world's corner");
+    assert_eq!(world.controls[0].camera, Vec2::ZERO, "it stops at the world's corner");
     steps(&mut world, at((200, 100)), 10);
-    assert_eq!(world.control.camera, Vec2::ZERO, "a pointer in the middle leaves it");
+    assert_eq!(world.controls[0].camera, Vec2::ZERO, "a pointer in the middle leaves it");
 }
 
 #[test]
@@ -169,12 +169,12 @@ fn the_minimap_moves_the_view_on_the_left_and_orders_a_move_on_the_right() {
     let mut world = common::world("crowd");
     let p = (MINIMAP.x as i32 + 30, MINIMAP.y as i32 + 10);
     click(&mut world, p, false);
-    let looked_at = world.control.camera + vec2(SCREEN_W / 2.0, VIEW_H / 2.0);
+    let looked_at = world.controls[0].camera + vec2(SCREEN_W / 2.0, VIEW_H / 2.0);
     let expected = (vec2(p.0 as f32 + 0.5, p.1 as f32 + 0.5) - MINIMAP.pos()) * MINIMAP_SCALE;
     assert!(looked_at.distance(expected) < 1.0, "{looked_at:?} against {expected:?}");
 
     let blue = ids(&world, Team::Blue);
-    world.control.selected = vec![blue[0]];
+    world.controls[0].selected = vec![blue[0]];
     right_click(&mut world, (MINIMAP.x as i32 + 20, MINIMAP.y as i32 + 20), false);
     match world.squad(blue[0]).unwrap().orders.first() {
         Some(Order::Move { to }) => assert!(to.distance(vec2(512.5, 512.5)) < 30.0, "{to:?}"),
@@ -189,7 +189,7 @@ fn the_stop_button_drops_the_selected_squads_orders() {
     click_on(&mut world, blue[0], false);
     right_click(&mut world, (40, 40), false);
     assert!(!world.squad(blue[0]).unwrap().orders.is_empty());
-    let button = rts::hud::button(&world, rts::hud::Action::Stop).rect;
+    let button = rts::hud::button(&world, 0, rts::hud::Action::Stop).rect;
     click(&mut world, (button.x as i32 + 4, button.y as i32 + 4), false);
     assert!(world.squad(blue[0]).unwrap().orders.is_empty());
 }

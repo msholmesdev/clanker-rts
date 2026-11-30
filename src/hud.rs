@@ -2,10 +2,12 @@
 //! title, pause, win and loss screens, and the pointer. Drawn last, with the
 //! camera at 0,0, every command tagged `hud`.
 //!
-//! The recruit buttons are always on the panel: blue has one fort, so there is
-//! nothing to select first. With the fort selected, the build buttons take the
-//! place of what is selected, with a claim of blue's, its upgrades, and with a
-//! shop of blue's, the upgrades it sells.
+//! Each seat has its own panel, for its side: what follows says blue for seat
+//! 0, and seat 1's is red's. The recruit buttons are always on the panel: a
+//! side has one fort, so there is nothing to select first. With the fort
+//! selected, the build buttons take the place of what is selected, with a
+//! claim of blue's, its upgrades, and with a shop of blue's, the upgrades it
+//! sells.
 
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -81,7 +83,7 @@ const ORDERS_H: f32 = 11.0;
 const BUILD_X: f32 = 76.0;
 const BUILD_STEP: f32 = 32.0;
 
-/// The buttons on the panel now: a recruit button a kind, each with its cost,
+/// The buttons on the panel of `seat` now, for its side: a recruit button a kind, each with its cost,
 /// in dollars though too narrow for the sign, and greyed when blue is short of
 /// it; a kind locked shows the building it lacks (`buildings::Kind::short`),
 /// greyed. Then Stop, Throw and the stance, greyed with no squad or no
@@ -92,14 +94,15 @@ const BUILD_STEP: f32 = 32.0;
 /// left to hold the claim before it can take one, and a dash for those not on
 /// its lot while another is. With a shop of blue's selected, a button an
 /// upgrade it sells, with its cost, how far it has come, or OK once it has.
-pub fn buttons(world: &World) -> Vec<Button> {
-    let money = world.economy.money(Team::Blue);
+pub fn buttons(world: &World, seat: usize) -> Vec<Button> {
+    let team = Team::of_seat(seat);
+    let money = world.economy.money(team);
     let mut list: Vec<Button> = Kind::ALL
         .iter()
         .enumerate()
         .map(|(i, &kind)| {
-            let cost = buildings::recruit_cost(world, Team::Blue, kind);
-            let missing = buildings::missing(&world.terrain, Team::Blue, kind);
+            let cost = buildings::recruit_cost(world, team, kind);
+            let missing = buildings::missing(&world.terrain, team, kind);
             let label = match missing.as_slice() {
                 [] => cost.to_string(),
                 [one] => one.short().to_string(),
@@ -108,16 +111,16 @@ pub fn buttons(world: &World) -> Vec<Button> {
             Button {
                 rect: Rect::new(RECRUIT_X + i as f32 * RECRUIT_STEP, VIEW_H + 4.0, RECRUIT_W, 32.0),
                 label,
-                icon: Some(kind.icon()),
+                icon: Some(kind.icon(team)),
                 action: Action::Recruit { kind },
                 enabled: missing.is_empty() && money >= cost,
             }
         })
         .collect();
-    if world.control.fort {
+    if world.controls[seat].fort {
         let bt = &world.tuning.buildings;
         for (i, &kind) in buildings::Kind::FORT.iter().enumerate() {
-            let Some(building) = buildings::of(&world.terrain, Team::Blue, kind) else { continue };
+            let Some(building) = buildings::of(&world.terrain, team, kind) else { continue };
             let label = match building.stage {
                 Stage::Lot | Stage::Ruin => bt.cost(kind).to_string(),
                 Stage::Rising { left } => format!("{}%", 100 - left * 100 / bt.build_steps.max(1)),
@@ -128,15 +131,15 @@ pub fn buttons(world: &World) -> Vec<Button> {
                 label,
                 icon: Some(kind.icon()),
                 action: Action::Build { building: kind },
-                enabled: buildings::can_build(world, Team::Blue, kind),
+                enabled: buildings::can_build(world, team, kind),
             });
         }
     }
-    if let Some(claim) = world.control.claim
+    if let Some(claim) = world.controls[seat].claim
         && let Some(lot) = buildings::lot_of(&world.terrain, claim)
     {
         let bt = &world.tuning.buildings;
-        let left = buildings::hold_left(&world.terrain, Team::Blue, claim, bt).unwrap_or(0);
+        let left = buildings::hold_left(&world.terrain, team, claim, bt).unwrap_or(0);
         for (i, &kind) in buildings::Kind::CLAIM.iter().enumerate() {
             let label = match lot.stage {
                 Stage::Lot | Stage::Ruin if left > 0 => format!("{}s", left.div_ceil(60)),
@@ -150,14 +153,14 @@ pub fn buttons(world: &World) -> Vec<Button> {
                 label,
                 icon: Some(kind.icon()),
                 action: Action::Upgrade { kind },
-                enabled: buildings::can_upgrade(world, Team::Blue, claim, kind),
+                enabled: buildings::can_upgrade(world, team, claim, kind),
             });
         }
     }
-    if let Some(shop) = world.control.shop {
+    if let Some(shop) = world.controls[seat].shop {
         let it = &world.tuning.improvements;
         for (i, improvement) in Improvement::sold_by(shop).into_iter().enumerate() {
-            let label = match improvements::left(&world.terrain, Team::Blue, improvement) {
+            let label = match improvements::left(&world.terrain, team, improvement) {
                 None => it.cost(improvement).to_string(),
                 Some(0) => "OK".to_string(),
                 Some(left) => format!("{}%", 100 - left * 100 / it.order_steps.max(1)),
@@ -167,14 +170,14 @@ pub fn buttons(world: &World) -> Vec<Button> {
                 label,
                 icon: Some(improvement.icon()),
                 action: Action::Improve { improvement },
-                enabled: improvements::can_buy(world, Team::Blue, improvement),
+                enabled: improvements::can_buy(world, team, improvement),
             });
         }
     }
-    let stance = control::stance(&world.control, &world.squads);
+    let stance = control::stance(&world.controls[seat], &world.squads);
     let orders = [
-        ("STOP", Action::Stop, !world.control.selected.is_empty()),
-        ("THROW", Action::Throw, control::can_throw(&world.control, &world.squads)),
+        ("STOP", Action::Stop, !world.controls[seat].selected.is_empty()),
+        ("THROW", Action::Throw, control::can_throw(&world.controls[seat], &world.squads)),
         (stance.map_or("STANCE", Stance::label), Action::Stance, stance.is_some()),
     ];
     for (i, (label, action, enabled)) in orders.into_iter().enumerate() {
@@ -189,25 +192,26 @@ pub fn buttons(world: &World) -> Vec<Button> {
     list
 }
 
-/// The button for `action` now.
-pub fn button(world: &World, action: Action) -> Button {
-    match buttons(world).into_iter().find(|button| button.action == action) {
+/// The button for `action` on the panel of `seat` now.
+pub fn button(world: &World, seat: usize, action: Action) -> Button {
+    match buttons(world, seat).into_iter().find(|button| button.action == action) {
         Some(button) => button,
         None => panic!("no button does {action:?}"),
     }
 }
 
-/// Everything over the world: the panel and, on its screens, the title or the
-/// pause, then the pointer.
-pub fn draw(d: &mut DrawList, world: &World) {
+/// Everything over the world as `seat` sees it: its panel and, on its screens,
+/// the title or the pause, then its pointer.
+pub fn draw(d: &mut DrawList, world: &World, seat: usize) {
+    let team = Team::of_seat(seat);
     match world.screen {
         Screen::Title => {
-            draw_title(d, world.tick);
-            draw_pointer(d, world);
+            draw_title(d, world, seat);
+            draw_pointer(d, world, seat);
         }
         Screen::Play | Screen::Paused => {
-            draw_panel(d, world);
-            if world.control.aiming {
+            draw_panel(d, world, seat);
+            if world.controls[seat].aiming {
                 d.rect(Rect::new(0.0, 0.0, SCREEN_W, 13.0), Color::rgba(26, 28, 44, 170)).tag("hud", 0);
                 centered(d, 3.0, "Left-click the spot to throw at; right-click: cancel", Color::hex(0xffa040));
             }
@@ -216,19 +220,21 @@ pub fn draw(d: &mut DrawList, world: &World) {
                 centered(d, VIEW_H / 2.0 - 8.0, "PAUSED", GOLD);
                 centered(d, VIEW_H / 2.0 + 6.0, "Enter to ride on", TEXT);
             }
-            crate::tooltips::draw(d, world);
-            draw_pointer(d, world);
+            crate::tooltips::draw(d, world, seat);
+            draw_pointer(d, world, seat);
         }
         Screen::Won | Screen::Lost => {
-            draw_panel(d, world);
-            draw_end(d, world.screen == Screen::Won);
-            draw_pointer(d, world);
+            draw_panel(d, world, seat);
+            // `Won` is red's fort fallen.
+            let won = (world.screen == Screen::Won) == (team == Team::Blue);
+            draw_end(d, won, team);
+            draw_pointer(d, world, seat);
         }
     }
 }
 
-/// The win or the loss, over the world as it was when the fort fell.
-fn draw_end(d: &mut DrawList, won: bool) {
+/// The win or the loss of `team`, over the world as it was when the fort fell.
+fn draw_end(d: &mut DrawList, won: bool, team: Team) {
     d.rect(Rect::new(0.0, 0.0, SCREEN_W, VIEW_H), Color::rgba(26, 28, 44, 150)).tag("hud", 0);
     let band = if won {
         [Color::hex(0x4a2c1c), Color::hex(0xa26a16), Color::hex(0x4a2c1c)]
@@ -237,13 +243,18 @@ fn draw_end(d: &mut DrawList, won: bool) {
     };
     d.gradient(Rect::new(0.0, 70.0, SCREEN_W, 56.0), &band).tag("hud", 0);
     let (title, line) = if won {
-        ("THE RED FORT BURNS", "The territory is yours.")
+        (format!("THE {} FORT BURNS", team.other().name().to_uppercase()), "The territory is yours.".to_string())
     } else {
-        ("YOUR FORT HAS FALLEN", "Red holds the territory.")
+        ("YOUR FORT HAS FALLEN".to_string(), format!("{} holds the territory.", capital(team.other().name())))
     };
-    centered(d, 82.0, title, if won { Color::hex(0xfff0a0) } else { Color::hex(0xec6a5e) });
-    centered(d, 102.0, line, TEXT);
+    centered(d, 82.0, &title, if won { Color::hex(0xfff0a0) } else { Color::hex(0xec6a5e) });
+    centered(d, 102.0, &line, TEXT);
     centered(d, 150.0, "Click or press Enter for the title", DIM);
+}
+
+fn capital(word: &str) -> String {
+    let mut chars = word.chars();
+    chars.next().map_or_else(String::new, |first| first.to_ascii_uppercase().to_string() + chars.as_str())
 }
 
 fn centered(d: &mut DrawList, y: f32, text: &str, color: Color) {
@@ -255,7 +266,7 @@ fn centered(d: &mut DrawList, y: f32, text: &str, color: Color) {
 /// Each fits the title's two columns, `CONTROL_W` and the rest of the box.
 pub const CONTROLS: [(&str, &str); 10] = [
     ("Left click, drag", "select squads; Shift adds"),
-    ("Right click", "move there; on red: attack"),
+    ("Right click", "move; on the enemy: attack"),
     ("Shift+right", "queue it after the last order"),
     ("Panel buttons", "recruit; click fort, shop or claim"),
     ("THROW, click", "dynamiters blast the spot"),
@@ -272,7 +283,10 @@ const CONTROLS_X: f32 = 24.0;
 const CONTROL_W: f32 = 144.0;
 const CONTROLS_STEP: f32 = 13.0;
 
-fn draw_title(d: &mut DrawList, tick: u32) {
+/// The title, with who rides for red: a second player once seat 1 has given
+/// input, the computer, or no one.
+fn draw_title(d: &mut DrawList, world: &World, seat: usize) {
+    let tick = world.tick;
     d.rect(Rect::new(0.0, 0.0, SCREEN_W, SCREEN_H), Color::rgba(26, 28, 44, 170)).tag("hud", 0);
     d.rect(Rect::new(0.0, VIEW_H, SCREEN_W, SCREEN_H - VIEW_H), PANEL).tag("hud", 0);
     d.rect(Rect::new(0.0, VIEW_H, SCREEN_W, 1.0), PANEL_EDGE).tag("hud", 0);
@@ -299,19 +313,35 @@ fn draw_title(d: &mut DrawList, tick: u32) {
     centered(d, y + 2.0, "Stand on a claim to take it. Claims pay.", DIM);
     // The prompt blinks, a second on and a third of one off.
     if tick % 80 < 60 {
-        centered(d, VIEW_H + 16.0, "Click or press Enter to ride", TEXT);
+        centered(d, VIEW_H + 10.0, "Click or press Enter to ride", TEXT);
+    }
+    let riders = match seat {
+        0 => format!("You ride for blue. Red: {}", red_rider(world)),
+        _ => "You ride for red, against blue".to_string(),
+    };
+    centered(d, VIEW_H + 24.0, &riders, DIM);
+}
+
+/// Who plays red: a second player, the computer, or no one.
+pub fn red_rider(world: &World) -> &'static str {
+    if world.controls[Team::Red.index()].played {
+        "a second player"
+    } else if world.ai.side(Team::Red).on {
+        "the computer"
+    } else {
+        "no one"
     }
 }
 
-fn draw_panel(d: &mut DrawList, world: &World) {
+fn draw_panel(d: &mut DrawList, world: &World, seat: usize) {
     d.rect(Rect::new(0.0, VIEW_H, SCREEN_W, SCREEN_H - VIEW_H), PANEL).tag("hud", 0);
     d.rect(Rect::new(0.0, VIEW_H, SCREEN_W, 1.0), PANEL_EDGE).tag("hud", 0);
-    draw_minimap(d, world);
-    draw_selection(d, world);
-    draw_money(d, world);
-    for button in buttons(world) {
+    draw_minimap(d, world, seat);
+    draw_selection(d, world, seat);
+    draw_money(d, world, seat);
+    for button in buttons(world, seat) {
         let r = button.rect;
-        let held = button.action == Action::Throw && world.control.aiming;
+        let held = button.action == Action::Throw && world.controls[seat].aiming;
         let (face, label) = match (button.enabled, held) {
             (true, true) => (Color::hex(0xa26a16), Color::hex(0xfff0a0)),
             (true, false) => (Color::hex(0x7a4c2c), TEXT),
@@ -332,17 +362,19 @@ fn draw_panel(d: &mut DrawList, world: &World) {
     }
 }
 
-/// Blue's money, and what its claims and fort bring in a minute.
-fn draw_money(d: &mut DrawList, world: &World) {
+/// The side's money, and what its claims and fort bring in a minute.
+fn draw_money(d: &mut DrawList, world: &World, seat: usize) {
+    let team = Team::of_seat(seat);
     let et = &world.tuning.economy;
-    let money = world.economy.money(Team::Blue);
+    let money = world.economy.money(team);
     d.text(vec2(MONEY_X, VIEW_H + 6.0), format!("${money}"), GOLD).tag("hud", 0);
-    let per_minute = economy::income(&world.terrain, &world.tuning, Team::Blue) * 3600 / et.pay_every.max(1);
+    let per_minute = economy::income(&world.terrain, &world.tuning, team) * 3600 / et.pay_every.max(1);
     d.text(vec2(MONEY_X, VIEW_H + 18.0), format!("+{per_minute}"), DIM).tag("hud", 0);
     d.text(vec2(MONEY_X, VIEW_H + 28.0), "a min", DIM).tag("hud", 0);
 }
 
-fn draw_minimap(d: &mut DrawList, world: &World) {
+fn draw_minimap(d: &mut DrawList, world: &World, seat: usize) {
+    let team = Team::of_seat(seat);
     d.rect(Rect::new(MINIMAP.x - 1.0, MINIMAP.y - 1.0, MINIMAP.w + 2.0, MINIMAP.h + 1.0), INK).tag("hud", 0);
     d.sprite("minimap", MINIMAP.pos()).tag("hud", 0);
     for claim in &world.terrain.claims {
@@ -357,11 +389,11 @@ fn draw_minimap(d: &mut DrawList, world: &World) {
     }
     for squad in &world.squads {
         let p = view::world_to_minimap(squad.pos);
-        let color = if world.control.selected.contains(&squad.id) { Color::hex(0xe8f070) } else { squad.team.color() };
+        let color = if world.controls[seat].selected.contains(&squad.id) { Color::hex(0xe8f070) } else { squad.team.color() };
         d.rect(Rect::new(p.x.floor(), p.y.floor(), 1.0, 1.0), color).tag("hud", 0);
     }
-    // Where blue's squads came under fire: a ring closing in, blinking.
-    for ping in world.combat.pings.iter().filter(|ping| ping.team == Team::Blue) {
+    // Where the side's squads came under fire: a ring closing in, blinking.
+    for ping in world.combat.pings.iter().filter(|ping| ping.team == team) {
         let age = world.clock.saturating_sub(ping.start);
         if age % 20 >= 14 {
             continue;
@@ -371,30 +403,30 @@ fn draw_minimap(d: &mut DrawList, world: &World) {
         let ring = Rect::new(p.x.floor() - r, p.y.floor() - r, 2.0 * r + 1.0, 2.0 * r + 1.0);
         d.rect_outline(ring, Color::hex(0xffa040)).tag("ping", 0);
     }
-    let c = view::world_to_minimap(world.control.camera);
+    let c = view::world_to_minimap(world.controls[seat].camera);
     let frame = Rect::new(c.x.floor(), c.y.floor(), (SCREEN_W / MINIMAP_SCALE).round(), (VIEW_H / MINIMAP_SCALE).round());
     d.rect_outline(frame, TEXT).tag("hud", 0);
 }
 
-fn draw_selection(d: &mut DrawList, world: &World) {
+fn draw_selection(d: &mut DrawList, world: &World, seat: usize) {
     let x = MINIMAP.right() + 8.0;
     let y = VIEW_H + 4.0;
     let selected: Vec<&Squad> =
-        world.control.selected.iter().filter_map(|id| world.squads.iter().find(|squad| squad.id == *id)).collect();
+        world.controls[seat].selected.iter().filter_map(|id| world.squads.iter().find(|squad| squad.id == *id)).collect();
     match selected.as_slice() {
         // The build buttons are there.
-        [] if world.control.fort => {}
+        [] if world.controls[seat].fort => {}
         // The upgrade buttons, and the shop's name, a word a line.
-        [] if world.control.shop.is_some() => {
-            let Some(shop) = world.control.shop else { return };
+        [] if world.controls[seat].shop.is_some() => {
+            let Some(shop) = world.controls[seat].shop else { return };
             let x = BUILD_X + 2.0 * BUILD_STEP + 2.0;
             for (i, word) in shop.name().split(' ').enumerate() {
                 d.text(vec2(x, y + 4.0 + i as f32 * 10.0), word, TEXT).tag("hud", 0);
             }
         }
         // The upgrade buttons, and what the claim brings in a minute.
-        [] if world.control.claim.is_some() => {
-            let Some(claim) = world.control.claim.and_then(|id| world.terrain.claims.iter().find(|c| c.id == id))
+        [] if world.controls[seat].claim.is_some() => {
+            let Some(claim) = world.controls[seat].claim.and_then(|id| world.terrain.claims.iter().find(|c| c.id == id))
             else {
                 return;
             };
@@ -444,7 +476,7 @@ fn draw_selection(d: &mut DrawList, world: &World) {
             let (step, bar) = if squad.kind.wagon() { (18.0, 16.0) } else { (9.0, 8.0) };
             for (i, man) in squad.men.iter().enumerate() {
                 let bx = x + 92.0 + i as f32 * step;
-                d.sprite(squad.kind.icon(), vec2(bx + bar / 2.0, y + 16.0)).tag("hud", 0);
+                d.sprite(squad.kind.icon(squad.team), vec2(bx + bar / 2.0, y + 16.0)).tag("hud", 0);
                 let w = (bar * man.hp / kt.hp).ceil().max(1.0);
                 d.rect(Rect::new(bx, y + 20.0, bar, 2.0), INK).tag("hud", 0);
                 d.rect(Rect::new(bx, y + 20.0, w, 2.0), Color::hex(0x5c9442)).tag("hud", 0);
@@ -455,7 +487,7 @@ fn draw_selection(d: &mut DrawList, world: &World) {
                 let bx = x + (i % 5) as f32 * 27.0;
                 let by = y + (i / 5) as f32 * 18.0;
                 d.rect(Rect::new(bx, by, 25.0, 16.0), Color::hex(0x4a2c1c)).tag("hud", 0);
-                d.sprite(squad.kind.icon(), vec2(bx + 8.0, by + 14.0)).tag("hud", 0);
+                d.sprite(squad.kind.icon(squad.team), vec2(bx + 8.0, by + 14.0)).tag("hud", 0);
                 let count = if squad.kind.wagon() { String::new() } else { squad.men.len().to_string() };
                 d.text(vec2(bx + 16.0, by + 4.0), count, TEXT).tag("hud", 0);
             }
@@ -471,16 +503,17 @@ fn taking(world: &World, squad: &Squad) -> bool {
     })
 }
 
-fn draw_pointer(d: &mut DrawList, world: &World) {
-    let Some((x, y)) = world.control.pointer else { return };
+fn draw_pointer(d: &mut DrawList, world: &World, seat: usize) {
+    let foe = Team::of_seat(seat).other();
+    let Some((x, y)) = world.controls[seat].pointer else { return };
     let p = vec2(x as f32, y as f32);
     let over_enemy = world.screen == Screen::Play
-        && !world.control.selected.is_empty()
-        && world.control.pointer_world().is_some_and(|at| {
-            control::squad_at(&world.squads, at, Team::Red).is_some()
-                || control::fort_at(&world.terrain, at, Team::Red).is_some()
+        && !world.controls[seat].selected.is_empty()
+        && world.controls[seat].pointer_world().is_some_and(|at| {
+            control::squad_at(&world.squads, at, foe).is_some()
+                || control::fort_at(&world.terrain, at, foe).is_some()
         });
-    let aiming = world.screen == Screen::Play && world.control.aiming && view::in_view((x, y));
+    let aiming = world.screen == Screen::Play && world.controls[seat].aiming && view::in_view((x, y));
     let sprite = if aiming {
         "cursor_throw"
     } else if over_enemy {

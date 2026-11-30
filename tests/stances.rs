@@ -156,18 +156,18 @@ fn a_thrown_stick_alarms_the_squad_it_lands_by() {
 #[test]
 fn the_stance_button_turns_the_selected_squads_and_shows_the_first_ones() {
     let mut world = common::world("skirmish");
-    assert_eq!(hud::button(&world, Action::Stance).label, "STANCE");
-    assert!(!hud::button(&world, Action::Stance).enabled);
+    assert_eq!(hud::button(&world, 0, Action::Stance).label, "STANCE");
+    assert!(!hud::button(&world, 0, Action::Stance).enabled);
     let ids = common::ids(&world, Team::Blue);
     common::click_on(&mut world, ids[0], false);
     common::click_on(&mut world, ids[1], true);
     for (want, label) in [(Stance::Fight, "FIGHT"), (Stance::Retreat, "FLEE"), (Stance::Hold, "HOLD")] {
-        let r = hud::button(&world, Action::Stance).rect;
+        let r = hud::button(&world, 0, Action::Stance).rect;
         common::click(&mut world, ((r.x + r.w / 2.0) as i32, (r.y + r.h / 2.0) as i32), false);
         for id in &ids[..2] {
             assert_eq!(world.squad(*id).unwrap().stance, want);
         }
-        assert_eq!(hud::button(&world, Action::Stance).label, label);
+        assert_eq!(hud::button(&world, 0, Action::Stance).label, label);
     }
     assert!(world.squads_of(Team::Blue).skip(2).all(|squad| squad.stance == Stance::Hold), "only the selected");
 }
@@ -176,13 +176,13 @@ fn the_stance_button_turns_the_selected_squads_and_shows_the_first_ones() {
 fn the_orders_buttons_stack_on_the_panel_without_touching() {
     let world = common::world("skirmish");
     let rects: Vec<Rect> =
-        [Action::Stop, Action::Throw, Action::Stance].iter().map(|a| hud::button(&world, *a).rect).collect();
+        [Action::Stop, Action::Throw, Action::Stance].iter().map(|a| hud::button(&world, 0, *a).rect).collect();
     for pair in rects.windows(2) {
         assert!(pair[0].bottom() < pair[1].y, "{rects:?}");
     }
     assert!(rects[2].bottom() <= 270.0 && rects[0].y > 230.0, "{rects:?}");
     for action in [Action::Stop, Action::Throw, Action::Stance] {
-        let b = hud::button(&world, action);
+        let b = hud::button(&world, 0, action);
         for label in ["STANCE", "FIGHT", "FLEE", "HOLD", b.label.as_str()] {
             assert!(label.len() as f32 * 8.0 <= b.rect.w, "{label} is wider than its button");
         }

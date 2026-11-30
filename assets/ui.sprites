@@ -38,7 +38,7 @@ yk..t..ky
 
 # The wagons on the panel's buttons, side on, blue: the origin under the middle of the wheels.
 
-sprite icon_gunner
+sprite icon_gunner_blue
 origin 7 8
 shade topleft
 outline ramp k
@@ -52,7 +52,7 @@ WWWWWWWWWW.h.h
 .GkG..GkG.....
 .kGk..kGk.....
 
-sprite icon_gatling
+sprite icon_gatling_blue
 origin 7 8
 shade topleft
 outline ramp k

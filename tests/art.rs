@@ -145,7 +145,7 @@ fn a_man_s_shadow_darkens_whatever_ground_he_stands_on_one_step_of_its_ramp() {
     use engine::pixel_history_at;
     use rts::squads::{Kind, Team};
     let mut world = common::world("skirmish");
-    let camera = world.control.camera;
+    let camera = world.controls[0].camera;
     for row in 0..4 {
         for col in 0..10 {
             world.spawn(Team::Blue, Kind::Pistolero, camera + vec2(24.0 + 46.0 * col as f32, 30.0 + 50.0 * row as f32));

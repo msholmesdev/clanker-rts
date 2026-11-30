@@ -22,7 +22,7 @@ fn set_fort_hp(world: &mut World, team: Team, hp: f32) {
 fn a_right_click_on_the_enemy_fort_orders_a_siege() {
     let mut world = common::world("siege");
     let blue = ids(&world, Team::Blue);
-    world.control.selected = blue.clone();
+    world.controls[0].selected = blue.clone();
     let fort = world.terrain.fort(Team::Red).pos;
     let events = right_at(&mut world, fort + vec2(0.0, 10.0), false);
     assert!(events.contains(&Event::Ordered { squads: 2, attack: true }), "{events:?}");
@@ -128,7 +128,7 @@ fn blue_s_fort_falling_is_the_loss() {
     let gate = world.terrain.fort(Team::Blue).gate();
     world.spawn(Team::Red, Kind::Rifleman, gate + vec2(20.0, -50.0));
     world.squads.retain(|squad| squad.team == Team::Red);
-    world.control.selected.clear();
+    world.controls[0].selected.clear();
     set_fort_hp(&mut world, Team::Blue, 4.0);
     let n = run_until(&mut world, 1200, |w| w.screen != Screen::Play);
     assert!(n < 1200);

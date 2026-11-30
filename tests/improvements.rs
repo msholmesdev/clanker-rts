@@ -25,7 +25,7 @@ fn shop(world: &World, team: Team, kind: Kind) -> buildings::Building {
 }
 
 fn improve_buttons(world: &World) -> Vec<Button> {
-    hud::buttons(world).into_iter().filter(|b| matches!(b.action, Action::Improve { .. })).collect()
+    hud::buttons(world, 0).into_iter().filter(|b| matches!(b.action, Action::Improve { .. })).collect()
 }
 
 #[test]
@@ -39,14 +39,14 @@ fn a_click_on_a_standing_shop_sells_its_upgrades_and_one_bought_comes_in_its_tim
     let rising = shop(&world, Team::Blue, Kind::PowderHouse);
     let p = screen(&world, rising.pos);
     click(&mut world, p, false);
-    assert!(world.control.fort && world.control.shop.is_none());
+    assert!(world.controls[0].fort && world.controls[0].shop.is_none());
     assert!(improve_buttons(&world).is_empty());
     // A click on the gunsmith, here over its roof, selects it.
     let gunsmith = shop(&world, Team::Blue, Kind::Gunsmith);
     let p = screen(&world, gunsmith.pos + vec2(0.0, -20.0));
     click(&mut world, p, false);
-    assert_eq!(world.control.shop, Some(Kind::Gunsmith));
-    assert!(!world.control.fort && world.control.claim.is_none() && world.control.selected.is_empty());
+    assert_eq!(world.controls[0].shop, Some(Kind::Gunsmith));
+    assert!(!world.controls[0].fort && world.controls[0].claim.is_none() && world.controls[0].selected.is_empty());
     let buttons = improve_buttons(&world);
     let sold: Vec<Action> = buttons.iter().map(|b| b.action).collect();
     assert_eq!(
@@ -60,18 +60,18 @@ fn a_click_on_a_standing_shop_sells_its_upgrades_and_one_bought_comes_in_its_tim
     assert!(events.contains(&Event::Bought { team: Team::Blue, improvement: Improvement::Repeaters }));
     assert_eq!(world.economy.money(Team::Blue), 1000 - it.repeaters);
     assert!(!improvements::has(&world.terrain, Team::Blue, Improvement::Repeaters));
-    let button = hud::button(&world, Action::Improve { improvement: Improvement::Repeaters });
+    let button = hud::button(&world, 0, Action::Improve { improvement: Improvement::Repeaters });
     assert!(!button.enabled && button.label.ends_with('%'), "{button:?}");
     // It comes after its steps, once.
     let events = steps(&mut world, Input::NONE, it.order_steps);
     let came = events.iter().filter(|e| matches!(e, Event::Improved { team: Team::Blue, improvement: Improvement::Repeaters }));
     assert_eq!(came.count(), 1);
     assert!(improvements::has(&world.terrain, Team::Blue, Improvement::Repeaters));
-    let button = hud::button(&world, Action::Improve { improvement: Improvement::Repeaters });
+    let button = hud::button(&world, 0, Action::Improve { improvement: Improvement::Repeaters });
     assert_eq!((button.label.as_str(), button.enabled), ("OK", false));
     // Short of money, the other cannot be bought.
     world.economy.money[Team::Blue.index()] = it.colts - 1;
-    assert!(!hud::button(&world, Action::Improve { improvement: Improvement::Colts }).enabled);
+    assert!(!hud::button(&world, 0, Action::Improve { improvement: Improvement::Colts }).enabled);
     assert!(!improvements::buy(&mut world, Team::Blue, Improvement::Colts, &mut Vec::new()));
     // Not at a shop that does not stand: the livery is a ruin.
     world.economy.money[Team::Blue.index()] = 1000;
@@ -215,14 +215,14 @@ fn a_shop_that_burns_loses_its_upgrades_and_built_again_sells_them_again() {
     let gunsmith = shop(&world, Team::Blue, Kind::Gunsmith);
     let p = screen(&world, gunsmith.pos);
     click(&mut world, p, false);
-    assert_eq!(world.control.shop, Some(Kind::Gunsmith));
+    assert_eq!(world.controls[0].shop, Some(Kind::Gunsmith));
     world.terrain.buildings.iter_mut().find(|b| b.id == gunsmith.id).unwrap().hp = 0.0;
     let events = common::step(&mut world, Input::NONE);
     assert!(events.iter().any(|e| matches!(e, Event::BuildingLost { team: Team::Blue, kind: Kind::Gunsmith, .. })));
     assert!(shop(&world, Team::Blue, Kind::Gunsmith).bought.is_empty());
     assert!(!improvements::has(&world.terrain, Team::Blue, Improvement::Repeaters));
     assert_eq!(improvements::arms(&world.terrain, &world.tuning, Team::Blue).rifleman, base.rifleman);
-    assert_eq!(world.control.shop, None, "a ruin is not selected");
+    assert_eq!(world.controls[0].shop, None, "a ruin is not selected");
     // The other shops keep theirs.
     assert!(improvements::left(&world.terrain, Team::Blue, Improvement::BigCharges).is_some());
     world.check_invariants().unwrap();
@@ -273,7 +273,7 @@ fn an_upgrades_tooltip_says_what_it_does_its_cost_and_how_far_it_has_come() {
     let p = screen(&world, gunsmith.pos);
     click(&mut world, p, false);
     let tip = |world: &World, improvement| {
-        tooltips::of(world, &hud::button(world, Action::Improve { improvement })).text().join("\n")
+        tooltips::of(world, 0, &hud::button(world, 0, Action::Improve { improvement })).text().join("\n")
     };
     let colts = tip(&world, Improvement::Colts);
     assert!(colts.contains(&format!("${}", it.colts)), "{colts}");
@@ -301,7 +301,7 @@ fn buying_an_upgrade_passes_the_determinism_restore_and_per_step_checks() {
     let tuning = Tuning { start: "shops".into(), ..Tuning::default() };
     let mut probe = world.clone();
     click(&mut probe, livery, false);
-    let plate = hud::button(&probe, Action::Improve { improvement: Improvement::IronPlate }).rect.center();
+    let plate = hud::button(&probe, 0, Action::Improve { improvement: Improvement::IronPlate }).rect.center();
     let script = format!(
         "mouse_left@{},{} wait:2 mouse_left@{},{} wait:{}",
         livery.0,
@@ -319,5 +319,5 @@ fn buying_an_upgrade_passes_the_determinism_restore_and_per_step_checks() {
     let end = runner.state();
     assert!(improvements::has(&end.terrain, Team::Blue, Improvement::IronPlate));
     assert!(improvements::has(&end.terrain, Team::Blue, Improvement::Repeaters));
-    assert_eq!(end.control.shop, Some(Kind::Livery));
+    assert_eq!(end.controls[0].shop, Some(Kind::Livery));
 }

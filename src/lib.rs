@@ -1,10 +1,14 @@
 //! Claim Jumpers: a real-time strategy game in the Old West. The player, blue,
-//! against a computer opponent, red; squads of a few men; claims that pay the
-//! side that holds them; a fort a side. docs/plan.md has the milestones and
-//! AGENTS.md the map of the modules.
+//! against a computer opponent or a second player, red; squads of a few men;
+//! claims that pay the side that holds them; a fort a side. docs/plan.md has
+//! the milestones and AGENTS.md the map of the modules.
 //!
-//! `World` is the whole state, grouped by system, and its `step` and `draw`
-//! call each system in a fixed order.
+//! `World` is the whole state, grouped by system, and its `step_players` and
+//! `draw_seat` call each system in a fixed order.
+//!
+//! Two seats (A97's lockstep): seat 0 plays blue and seat 1 red, each with its
+//! own `Control`, its camera, selection and previous input. Red's computer
+//! plays red until seat 1 gives any input, and then gives it over for good.
 
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -132,6 +136,9 @@ pub enum Screen {
 /// for the battle does not.
 pub const END_HOLD: u32 = 60;
 
+/// The players: seat 0 blue, seat 1 red.
+pub const SEATS: usize = 2;
+
 /// The whole state of the game.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct World {
@@ -154,12 +161,49 @@ pub struct World {
     pub economy: Economy,
     /// The computer's mind, a side.
     pub ai: Ai,
-    pub control: Control,
-    /// The input of the last step, for `newly_pressed`.
-    pub prev_input: Input,
+    /// Each seat's hand, by seat: blue's, then red's.
+    pub controls: [Control; SEATS],
 }
 
 impl World {
+    /// Seat `seat`'s hand keeps to its side and to the world.
+    fn check_control(&self, seat: usize, control: &Control) -> Result<(), String> {
+        let team = Team::of_seat(seat);
+        let name = team.name();
+        if control.team != team {
+            return Err(format!("seat {seat}'s hand plays {:?}, not {team:?}", control.team));
+        }
+        let camera = control.camera;
+        if view::clamp_camera(camera) != camera {
+            return Err(format!("seat {seat}'s camera is at {camera:?}, off the world"));
+        }
+        if control.aiming && !control.selected.iter().any(|id| self.squad(*id).is_some_and(|squad| squad.kind.throws())) {
+            return Err(format!("seat {seat} aims a throw with no dynamiters selected"));
+        }
+        let chosen = [control.fort, control.claim.is_some(), control.shop.is_some(), !control.selected.is_empty()];
+        if chosen.iter().filter(|chosen| **chosen).count() > 1 {
+            return Err(format!(
+                "seat {seat} has more than one of the fort, a claim, a shop and squads selected: {chosen:?}"
+            ));
+        }
+        if let Some(kind) = control.shop
+            && !buildings::standing(&self.terrain, team, kind)
+        {
+            return Err(format!("{name}'s {} is selected but does not stand", kind.name()));
+        }
+        if let Some(id) = control.claim
+            && !self.terrain.claims.iter().any(|claim| claim.id == id && claim.owner == Some(team))
+        {
+            return Err(format!("claim {id} is selected by seat {seat} but {name} does not hold it"));
+        }
+        for id in control.selected.iter().chain(control.groups.iter().flatten()) {
+            if !self.squads_of(team).any(|squad| squad.id == *id) {
+                return Err(format!("squad {id} is selected or grouped by seat {seat} but is no {name} squad"));
+            }
+        }
+        Ok(())
+    }
+
     pub fn squad(&self, id: u32) -> Option<&Squad> {
         self.squads.iter().find(|squad| squad.id == id)
     }
@@ -173,34 +217,51 @@ impl World {
         self.screen_since = self.tick;
     }
 
-    /// Back to the title, with a new match behind it, the tuning kept.
+    /// Back to the title, with a new match behind it, the tuning kept, and
+    /// who has played each seat.
     fn back_to_title(&mut self) {
         let mut tuning = self.tuning.clone();
         let start = std::mem::replace(&mut tuning.start, "title".into());
         let seed = u64::from(self.rng.u32());
+        let played = self.controls.each_ref().map(|control| control.played);
         *self = World::new(seed, tuning);
         self.tuning.start = start;
+        for (control, played) in self.controls.iter_mut().zip(played) {
+            control.played = played;
+        }
+        self.give_way();
     }
 
-    /// What a panel button does.
-    fn act(&mut self, action: Action, events: &mut Vec<Event>) {
+    /// Red's computer stops, and forgets its duties, once a person plays seat
+    /// 1. Blue's, in self-play, plays on beside seat 0, as it always has.
+    fn give_way(&mut self) {
+        let red = Team::Red.index();
+        if self.controls[red].played && self.ai.sides[red].on {
+            self.ai.sides[red].on = false;
+            self.ai.sides[red].duties.clear();
+        }
+    }
+
+    /// What a panel button of `seat`'s does, for its side.
+    fn act(&mut self, seat: usize, action: Action, events: &mut Vec<Event>) {
+        let team = Team::of_seat(seat);
         match action {
-            Action::Stop => control::stop(&mut self.control, &mut self.squads),
-            Action::Throw => self.control.aiming = !self.control.aiming,
-            Action::Stance => control::turn_stance(&self.control, &mut self.squads),
+            Action::Stop => control::stop(&mut self.controls[seat], &mut self.squads),
+            Action::Throw => self.controls[seat].aiming = !self.controls[seat].aiming,
+            Action::Stance => control::turn_stance(&self.controls[seat], &mut self.squads),
             Action::Recruit { kind } => {
-                economy::recruit_at(self, Team::Blue, kind, self.control.claim, events);
+                economy::recruit_at(self, team, kind, self.controls[seat].claim, events);
             }
             Action::Build { building } => {
-                buildings::build(self, Team::Blue, building, events);
+                buildings::build(self, team, building, events);
             }
             Action::Upgrade { kind } => {
-                if let Some(claim) = self.control.claim {
-                    buildings::upgrade(self, Team::Blue, claim, kind, events);
+                if let Some(claim) = self.controls[seat].claim {
+                    buildings::upgrade(self, team, claim, kind, events);
                 }
             }
             Action::Improve { improvement } => {
-                improvements::buy(self, Team::Blue, improvement, events);
+                improvements::buy(self, team, improvement, events);
             }
         }
     }
@@ -232,6 +293,7 @@ impl Game for World {
         AssetFile { name: "terrain.sprites", bytes: include_bytes!("../assets/terrain.sprites") },
         AssetFile { name: "ground.sprites", bytes: include_bytes!("../assets/ground.sprites") },
         AssetFile { name: "ui.sprites", bytes: include_bytes!("../assets/ui.sprites") },
+        AssetFile { name: "ui_red.sprites", bytes: include_bytes!("../assets/ui_red.sprites") },
         AssetFile { name: "tnt.sprites", bytes: include_bytes!("../assets/tnt.sprites") },
         AssetFile { name: "minimap.sprites", bytes: include_bytes!("../assets/minimap.sprites") },
         AssetFile { name: "world.map", bytes: include_bytes!("../assets/world.map") },
@@ -250,6 +312,9 @@ impl Game for World {
     const CANVAS_SIZE: (u32, u32) = (480, 270);
     const POINTER: bool = true;
     const KEYS: bool = true;
+    /// Blue and red. Seat 1 holds nothing in a game of one player, and red's
+    /// computer plays it.
+    const PLAYERS: u32 = SEATS as u32;
 
     type Tuning = Tuning;
     type Event = Event;
@@ -274,8 +339,7 @@ impl Game for World {
             wagons: Wagons::default(),
             economy,
             ai: Ai::default(),
-            control: Control::new(Vec2::ZERO),
-            prev_input: Input::NONE,
+            controls: [Control::new(Team::Blue, Vec2::ZERO), Control::new(Team::Red, Vec2::ZERO)],
         };
         match start.as_str() {
             "title" => scenarios::build(&mut world, "match"),
@@ -284,55 +348,86 @@ impl Game for World {
                 world.screen = Screen::Play;
             }
         }
+        // Red's view is the twin of blue's: at its own fort in a match.
+        let middle = world.controls[0].camera + vec2(view::SCREEN_W / 2.0, view::VIEW_H / 2.0);
+        world.controls[1].camera = view::centered_on(view::mirror(middle));
         world
     }
 
+    /// Seat 0 alone, seat 1 holding nothing.
     fn step(&mut self, input: &Input, events: &mut Vec<Event>) {
+        self.step_players(&[*input, Input::NONE], events);
+    }
+
+    /// Either seat starts, pauses, resumes and leaves the end. In play, every
+    /// seat's hand moves its camera, selects and orders, in seat order, then
+    /// every seat's panel button is done, in seat order, each seat's buttons
+    /// as they were before either moved.
+    fn step_players(&mut self, inputs: &[Input], events: &mut Vec<Event>) {
+        let mut held = [Input::NONE; SEATS];
+        for (slot, input) in held.iter_mut().zip(inputs) {
+            *slot = *input;
+        }
         self.tick += 1;
-        let pressed = input.newly_pressed(&self.prev_input);
+        for (control, input) in self.controls.iter_mut().zip(&held) {
+            control.played |= *input != Input::NONE;
+        }
+        self.give_way();
+        let pressed: Vec<Input> =
+            self.controls.iter().zip(&held).map(|(control, input)| input.newly_pressed(&control.prev)).collect();
+        let start = pressed.iter().any(|pressed| pressed.start);
+        let click = pressed.iter().any(|pressed| pressed.mouse_left);
+        let point = |world: &mut World| {
+            for (control, input) in world.controls.iter_mut().zip(&held) {
+                control.pointer = input.pointer;
+            }
+        };
         match self.screen {
             Screen::Title => {
-                self.control.pointer = input.pointer;
-                if pressed.start || pressed.mouse_left {
+                point(self);
+                if start || click {
                     self.show(Screen::Play);
                     events.push(Event::Started);
                 }
             }
             Screen::Paused => {
-                self.control.pointer = input.pointer;
-                if pressed.start {
+                point(self);
+                if start {
                     self.show(Screen::Play);
                     events.push(Event::Resumed);
                 }
             }
             Screen::Won | Screen::Lost => {
-                self.control.pointer = input.pointer;
-                if self.tick >= self.screen_since + END_HOLD && (pressed.start || pressed.mouse_left) {
+                point(self);
+                if self.tick >= self.screen_since + END_HOLD && (start || click) {
                     self.back_to_title();
                 }
             }
-            Screen::Play if pressed.start => {
-                self.control.pointer = input.pointer;
+            Screen::Play if start => {
+                point(self);
                 self.show(Screen::Paused);
                 events.push(Event::Paused);
             }
             Screen::Play => {
                 self.clock += 1;
-                let buttons = hud::buttons(self);
-                let action = control::step(
-                    &mut self.control,
-                    &mut self.squads,
-                    &self.terrain,
-                    &buttons,
-                    input,
-                    &self.prev_input,
-                    self.tick,
-                    &self.tuning.view,
-                    self.tuning.economy.claim_radius,
-                    events,
-                );
-                if let Some(action) = action {
-                    self.act(action, events);
+                let buttons: Vec<Vec<hud::Button>> = (0..SEATS).map(|seat| hud::buttons(self, seat)).collect();
+                let mut actions = Vec::new();
+                for (seat, input) in held.iter().enumerate() {
+                    let action = control::step(
+                        &mut self.controls[seat],
+                        &mut self.squads,
+                        &self.terrain,
+                        &buttons[seat],
+                        input,
+                        self.tick,
+                        &self.tuning.view,
+                        self.tuning.economy.claim_radius,
+                        events,
+                    );
+                    actions.extend(action.map(|action| (seat, action)));
+                }
+                for (seat, action) in actions {
+                    self.act(seat, action, events);
                 }
                 ai::step(self, events);
                 let arms = improvements::both_arms(&self.terrain, &self.tuning);
@@ -350,9 +445,11 @@ impl Game for World {
                 improvements::step(&mut self.terrain, events);
                 wagons::step(&mut self.wagons, &self.squads, self.clock);
                 economy::step(&mut self.economy, &mut self.squads, &mut self.terrain, &self.tuning, self.tick, events);
-                control::prune(&mut self.control, &self.squads);
-                control::prune_claim(&mut self.control, &self.terrain);
-                control::prune_shop(&mut self.control, &self.terrain);
+                for control in &mut self.controls {
+                    control::prune(control, &self.squads);
+                    control::prune_claim(control, &self.terrain);
+                    control::prune_shop(control, &self.terrain);
+                }
                 ai::prune(&mut self.ai, &self.squads);
                 if let Some(fort) = self.terrain.forts.iter().find(|fort| fort.hp <= 0.0) {
                     let screen = if fort.team == Team::Red { Screen::Won } else { Screen::Lost };
@@ -360,25 +457,36 @@ impl Game for World {
                 }
             }
         }
-        self.prev_input = *input;
+        for (control, input) in self.controls.iter_mut().zip(&held) {
+            control.prev = *input;
+        }
     }
 
+    /// Seat 0's view, blue's.
     fn draw(&self, d: &mut DrawList) {
+        self.draw_seat(0, d);
+    }
+
+    /// The world through the seat's camera, its selection and marks, and its
+    /// panel, for its side.
+    fn draw_seat(&self, seat: u32, d: &mut DrawList) {
+        let seat = (seat as usize).min(SEATS - 1);
+        let control = &self.controls[seat];
         d.clear(Color::hex(0x1a1c2c));
-        d.camera(self.control.camera);
+        d.camera(control.camera);
         self.terrain.draw(d, self.tick, self.tuning.forts.hp, &self.tuning.buildings);
         economy::draw_claims(d, &self.terrain, &self.tuning, self.tick);
         tnt::draw_craters(d, &self.combat.tnt, self.clock);
         combat::draw_fallen(d, &self.combat);
         wagons::draw_dust(d, &self.wagons, self.clock);
-        control::draw_fort_mark(d, &self.control, &self.terrain);
-        control::draw_claim_mark(d, &self.control, &self.terrain, self.tuning.economy.claim_radius);
-        figures::draw(d, &self.squads, &self.control.selected, &self.tuning.squads);
+        control::draw_fort_mark(d, control, &self.terrain);
+        control::draw_claim_mark(d, control, &self.terrain, self.tuning.economy.claim_radius);
+        figures::draw(d, &self.squads, &control.selected, &self.tuning.squads);
         combat::draw_tracers(d, &self.combat);
         tnt::draw(d, &self.combat.tnt, self.clock);
-        control::draw_world(d, &self.control, self.tick, self.tuning.tnt.radius);
+        control::draw_world(d, control, self.tick, self.tuning.tnt.radius);
         d.camera(Vec2::ZERO);
-        hud::draw(d, self);
+        hud::draw(d, self, seat);
     }
 
     fn set_tuning(&mut self, tuning: Tuning) {
@@ -386,9 +494,12 @@ impl Game for World {
     }
 
     fn check_invariants(&self) -> Result<(), String> {
-        let camera = self.control.camera;
-        if view::clamp_camera(camera) != camera {
-            return Err(format!("the camera is at {camera:?}, off the world"));
+        for (seat, control) in self.controls.iter().enumerate() {
+            self.check_control(seat, control)?;
+        }
+        let red = Team::Red.index();
+        if self.controls[red].played && self.ai.sides[red].on {
+            return Err("a person plays seat 1, and red's computer is still on".into());
         }
         for pair in self.squads.windows(2) {
             if pair[0].id >= pair[1].id {
@@ -452,11 +563,6 @@ impl Game for World {
             if squad.orders.iter().any(|order| matches!(order, Order::Throw { .. })) {
                 return Err(format!("squad {} of {:?} has a throw order", squad.id, squad.kind));
             }
-        }
-        if self.control.aiming
-            && !self.control.selected.iter().any(|id| self.squad(*id).is_some_and(|squad| squad.kind.throws()))
-        {
-            return Err("a throw is being aimed with no dynamiters selected".into());
         }
         for team in [Team::Blue, Team::Red] {
             let side = self.ai.side(team);
@@ -522,20 +628,6 @@ impl Game for World {
                 return Err(format!("{:?}'s {} is up on claim {id}, which it does not hold", building.team, building.kind.name()));
             }
         }
-        let chosen = [
-            self.control.fort,
-            self.control.claim.is_some(),
-            self.control.shop.is_some(),
-            !self.control.selected.is_empty(),
-        ];
-        if chosen.iter().filter(|chosen| **chosen).count() > 1 {
-            return Err(format!("more than one of the fort, a claim, a shop and squads are selected: {chosen:?}"));
-        }
-        if let Some(kind) = self.control.shop
-            && !buildings::standing(&self.terrain, Team::Blue, kind)
-        {
-            return Err(format!("blue's {} is selected but does not stand", kind.name()));
-        }
         let it = &self.tuning.improvements;
         for building in &self.terrain.buildings {
             if !building.bought.is_empty() && (building.claim.is_some() || building.stage != buildings::Stage::Standing) {
@@ -550,11 +642,6 @@ impl Game for World {
                 }
             }
         }
-        if let Some(id) = self.control.claim
-            && !self.terrain.claims.iter().any(|claim| claim.id == id && claim.owner == Some(Team::Blue))
-        {
-            return Err(format!("claim {id} is selected but blue does not hold it"));
-        }
         let fallen = self.terrain.forts.iter().find(|fort| fort.hp <= 0.0).map(|fort| fort.team);
         let over = match self.screen {
             Screen::Won => Some(Team::Red),
@@ -563,11 +650,6 @@ impl Game for World {
         };
         if fallen != over {
             return Err(format!("the fort fallen is {fallen:?} but the screen is {:?}", self.screen));
-        }
-        for id in &self.control.selected {
-            if !self.squads_of(Team::Blue).any(|squad| squad.id == *id) {
-                return Err(format!("squad {id} is selected but is no blue squad"));
-            }
         }
         Ok(())
     }

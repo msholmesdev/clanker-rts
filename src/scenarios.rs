@@ -46,7 +46,7 @@ pub fn build(world: &mut World, name: &str) {
                 world.spawn(Team::Blue, kind, gate + at);
                 world.spawn(Team::Red, kind, mirror(gate + at));
             }
-            world.control.camera = view::centered_on(gate + vec2(120.0, -20.0));
+            world.controls[0].camera = view::centered_on(gate + vec2(120.0, -20.0));
             world.ai.sides[Team::Red.index()].on = world.tuning.ai.red;
             world.ai.sides[Team::Blue.index()].on = world.tuning.ai.blue;
         }
@@ -59,7 +59,7 @@ pub fn build(world: &mut World, name: &str) {
             world.spawn(Team::Blue, Kind::Rifleman, at + vec2(-50.0, 16.0));
             world.spawn(Team::Red, Kind::Pistolero, at + vec2(35.0, -16.0));
             world.spawn(Team::Red, Kind::Rifleman, at + vec2(50.0, 16.0));
-            world.control.camera = view::centered_on(at);
+            world.controls[0].camera = view::centered_on(at);
         }
         "cover" => {
             // Riflemen behind the fence at cells 44 to 49 of row 64 against
@@ -68,13 +68,13 @@ pub fn build(world: &mut World, name: &str) {
             let fence = vec2(47.0 * 8.0, 64.0 * 8.0 + 4.0);
             world.spawn(Team::Blue, Kind::Rifleman, fence + vec2(0.0, 9.0));
             world.spawn(Team::Red, Kind::Rifleman, fence + vec2(0.0, -80.0));
-            world.control.camera = view::centered_on(fence);
+            world.controls[0].camera = view::centered_on(fence);
         }
         "path" => {
             // One squad west of the ridge at cols 92 and 93, rows 16 to 50,
             // with passes at rows 27-28 and 44-45.
             world.spawn(Team::Blue, Kind::Pistolero, vec2(85.0 * 8.0, 24.0 * 8.0));
-            world.control.camera = view::centered_on(vec2(92.0 * 8.0, 26.0 * 8.0));
+            world.controls[0].camera = view::centered_on(vec2(92.0 * 8.0, 26.0 * 8.0));
         }
         "crowd" => {
             // Six blue squads near the middle, for selection and groups.
@@ -83,14 +83,14 @@ pub fn build(world: &mut World, name: &str) {
                 let kind = if i % 2 == 0 { Kind::Pistolero } else { Kind::Rifleman };
                 world.spawn(Team::Blue, kind, at + vec2((i % 3) as f32 * 40.0 - 40.0, (i / 3) as f32 * 40.0 - 20.0));
             }
-            world.control.camera = view::centered_on(at);
+            world.controls[0].camera = view::centered_on(at);
         }
         "claim" => {
             // Blue pistoleros south-west of blue's water tower, cells 58-59 of
             // rows 28-29, which no one holds, clear of its lot to the west.
             let tower = vec2(59.0 * 8.0, 29.0 * 8.0);
             world.spawn(Team::Blue, Kind::Pistolero, tower + vec2(-50.0, 30.0));
-            world.control.camera = view::centered_on(tower);
+            world.controls[0].camera = view::centered_on(tower);
         }
         "siege" => {
             // Blue riflemen and pistoleros by the east wall of red's fort, out of
@@ -106,7 +106,7 @@ pub fn build(world: &mut World, name: &str) {
             ] {
                 world.spawn(Team::Red, kind, mirror(gate + at + vec2(30.0, 0.0)));
             }
-            world.control.camera = view::centered_on(fort);
+            world.controls[0].camera = view::centered_on(fort);
         }
         "dynamite" => {
             // Red riflemen behind the fence at cells 44 to 49 of row 64, and
@@ -114,7 +114,7 @@ pub fn build(world: &mut World, name: &str) {
             let fence = vec2(47.0 * 8.0, 64.0 * 8.0 + 4.0);
             world.spawn(Team::Red, Kind::Rifleman, fence + vec2(0.0, 9.0));
             world.spawn(Team::Blue, Kind::Dynamiter, fence + vec2(0.0, -62.0));
-            world.control.camera = view::centered_on(fence + vec2(0.0, -20.0));
+            world.controls[0].camera = view::centered_on(fence + vec2(0.0, -20.0));
         }
         "wagons" => {
             // In the open of the skirmish: a blue gun wagon and Gatling to the
@@ -126,7 +126,7 @@ pub fn build(world: &mut World, name: &str) {
             world.spawn(Team::Red, Kind::Rifleman, at + vec2(50.0, -24.0));
             world.spawn(Team::Red, Kind::Rifleman, at + vec2(60.0, 20.0));
             world.spawn(Team::Red, Kind::Pistolero, at + vec2(40.0, 0.0));
-            world.control.camera = view::centered_on(at);
+            world.controls[0].camera = view::centered_on(at);
         }
         "base" => {
             // Blue's fort and lots with a building at each stage: the gunsmith
@@ -151,7 +151,7 @@ pub fn build(world: &mut World, name: &str) {
             let gate = world.terrain.fort(Team::Blue).gate();
             world.spawn(Team::Blue, Kind::Pistolero, gate + vec2(30.0, 0.0));
             world.spawn(Team::Red, Kind::Rifleman, gate + vec2(180.0, 0.0));
-            world.control.camera = view::centered_on(world.terrain.fort(Team::Blue).pos + vec2(60.0, 0.0));
+            world.controls[0].camera = view::centered_on(world.terrain.fort(Team::Blue).pos + vec2(60.0, 0.0));
         }
         "upgrades" => {
             // Blue has held its near gold claim, water tower and depot long
@@ -185,7 +185,7 @@ pub fn build(world: &mut World, name: &str) {
             }
             world.spawn(Team::Blue, Kind::Pistolero, NEAR_GOLD + vec2(0.0, 6.0));
             world.spawn(Team::Red, Kind::Rifleman, world.terrain.fort(Team::Red).gate() + vec2(-30.0, 0.0));
-            world.control.camera = view::centered_on(NEAR_GOLD + vec2(-10.0, -20.0));
+            world.controls[0].camera = view::centered_on(NEAR_GOLD + vec2(-10.0, -20.0));
         }
         "shops" => {
             // Every shop of each side stands. Blue has its repeaters and its
@@ -213,7 +213,7 @@ pub fn build(world: &mut World, name: &str) {
             let gate = world.terrain.fort(Team::Blue).gate();
             world.spawn(Team::Blue, Kind::Rifleman, gate + vec2(30.0, 0.0));
             world.spawn(Team::Red, Kind::Rifleman, world.terrain.fort(Team::Red).gate() + vec2(-30.0, 0.0));
-            world.control.camera = view::centered_on(world.terrain.fort(Team::Blue).pos + vec2(60.0, 0.0));
+            world.controls[0].camera = view::centered_on(world.terrain.fort(Team::Blue).pos + vec2(60.0, 0.0));
         }
         other => panic!("no start `{other}`: the starts are title, {}", NAMES.join(", ")),
     }

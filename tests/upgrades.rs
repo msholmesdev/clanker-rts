@@ -72,16 +72,16 @@ fn a_claim_held_long_enough_is_upgraded_from_the_panel_and_a_mill_pays_more() {
     // A click in its ring selects it, and its upgrades show, waiting.
     let p = screen(&world, WATER + vec2(-12.0, 4.0));
     click(&mut world, p, false);
-    assert_eq!(world.control.claim, Some(id));
-    assert!(!world.control.fort && world.control.selected.is_empty());
-    let ups: Vec<Button> = hud::buttons(&world).into_iter().filter(is_upgrade).collect();
+    assert_eq!(world.controls[0].claim, Some(id));
+    assert!(!world.controls[0].fort && world.controls[0].selected.is_empty());
+    let ups: Vec<Button> = hud::buttons(&world, 0).into_iter().filter(is_upgrade).collect();
     assert_eq!(ups.len(), 3);
     assert!(ups.iter().all(|b| !b.enabled && b.label.ends_with('s')), "{ups:?}");
     // Held long enough, they can be built.
     let held = world.terrain.claims.iter().find(|c| c.id == id).unwrap().held;
     world.terrain.claims.iter_mut().find(|c| c.id == id).unwrap().held = bt.hold_steps;
     assert!(held < 10, "it was held {held} steps");
-    let button = hud::button(&world, Action::Upgrade { kind: Kind::Mill });
+    let button = hud::button(&world, 0, Action::Upgrade { kind: Kind::Mill });
     assert!(button.enabled && button.label == bt.mill.to_string(), "{button:?}");
     let before = economy::income(&world.terrain, &world.tuning, Team::Blue);
     let money = world.economy.money(Team::Blue);
@@ -89,11 +89,11 @@ fn a_claim_held_long_enough_is_upgraded_from_the_panel_and_a_mill_pays_more() {
     assert!(events.iter().any(|e| matches!(e, Event::BuildStarted { team: Team::Blue, kind: Kind::Mill, .. })));
     assert_eq!(world.economy.money(Team::Blue), money - bt.mill);
     // One upgrade at a time: the others wait on it.
-    let stockade = hud::button(&world, Action::Upgrade { kind: Kind::Stockade });
+    let stockade = hud::button(&world, 0, Action::Upgrade { kind: Kind::Stockade });
     assert!(!stockade.enabled && stockade.label == "-", "{stockade:?}");
     let n = run_until(&mut world, bt.build_steps + 5, |w| buildings::upgraded(&w.terrain, id, Kind::Mill));
     assert!(n <= bt.build_steps + 1, "up in {n} steps");
-    assert_eq!(hud::button(&world, Action::Upgrade { kind: Kind::Mill }).label, "OK");
+    assert_eq!(hud::button(&world, 0, Action::Upgrade { kind: Kind::Mill }).label, "OK");
     let water = world.tuning.economy.water;
     let after = economy::income(&world.terrain, &world.tuning, Team::Blue);
     assert_eq!(after - before, (water as f32 * bt.mill_pay).round() as u32 - water);
@@ -146,11 +146,11 @@ fn with_its_claim_selected_a_hotel_recruits_out_of_its_door() {
     let mut world = common::world("upgrades");
     let id = claim_near(&world, DEPOT);
     let hotel = lot(&world, id);
-    world.control.camera = rts::view::centered_on(DEPOT);
+    world.controls[0].camera = rts::view::centered_on(DEPOT);
     let p = screen(&world, DEPOT + vec2(-12.0, 4.0));
     click(&mut world, p, false);
-    assert_eq!(world.control.claim, Some(id));
-    let button = hud::button(&world, Action::Recruit { kind: squads::Kind::Pistolero });
+    assert_eq!(world.controls[0].claim, Some(id));
+    let button = hud::button(&world, 0, Action::Recruit { kind: squads::Kind::Pistolero });
     let events = press(&mut world, &button);
     let recruit = events.iter().find_map(|e| match e {
         Event::Recruited { squad, team: Team::Blue, .. } => Some(*squad),
@@ -159,7 +159,7 @@ fn with_its_claim_selected_a_hotel_recruits_out_of_its_door() {
     let squad = world.squad(recruit.expect("recruited")).unwrap();
     assert!(squad.pos.distance(hotel.pos) < 40.0, "out at {:?}, the hotel at {:?}", squad.pos, hotel.pos);
     // With nothing selected, at the gate.
-    world.control.claim = None;
+    world.controls[0].claim = None;
     world.economy.money[Team::Blue.index()] = 500;
     let mut events = Vec::new();
     let gate = economy::recruit(&mut world, Team::Blue, squads::Kind::Pistolero, &mut events).unwrap();
@@ -174,7 +174,7 @@ fn an_upgrade_burns_with_its_claim_lost_and_the_claim_is_put_away() {
     let p = screen(&world, NEAR_GOLD + vec2(-15.0, 0.0));
     world.squads.retain(|squad| squad.team == Team::Red);
     click(&mut world, p, false);
-    assert_eq!(world.control.claim, Some(id));
+    assert_eq!(world.controls[0].claim, Some(id));
     red_on(&mut world, NEAR_GOLD);
     let mut events = Vec::new();
     for _ in 0..world.tuning.economy.take_steps + 5 {
@@ -184,7 +184,7 @@ fn an_upgrade_burns_with_its_claim_lost_and_the_claim_is_put_away() {
     assert!(events.iter().any(|e| matches!(e, Event::ClaimTaken { team: Team::Red, .. })));
     assert!(events.iter().any(|e| matches!(e, Event::BuildingLost { team: Team::Blue, kind: Kind::Mill, .. })));
     assert_eq!(lot(&world, id).stage, Stage::Ruin);
-    assert_eq!(world.control.claim, None);
+    assert_eq!(world.controls[0].claim, None);
     // Red has it, but must hold it before it builds there.
     assert_eq!(buildings::hold_left(&world.terrain, Team::Red, id, &world.tuning.buildings), Some(world.tuning.buildings.hold_steps - 5));
 }
@@ -241,7 +241,7 @@ fn upgrading_passes_the_determinism_restore_and_per_step_checks() {
     // recruit, and red's hotel half up goes up.
     let world = common::world("upgrades");
     let p = screen(&world, NEAR_GOLD + vec2(-15.0, 0.0));
-    let recruit = hud::button(&world, Action::Recruit { kind: squads::Kind::Pistolero }).rect.center();
+    let recruit = hud::button(&world, 0, Action::Recruit { kind: squads::Kind::Pistolero }).rect.center();
     let tuning = Tuning { start: "upgrades".into(), ..Tuning::default() };
     let script = format!(
         "mouse_left@{},{} wait:2 mouse_left@{},{} wait:600",
@@ -256,6 +256,6 @@ fn upgrading_passes_the_determinism_restore_and_per_step_checks() {
     let end = runner.state();
     let red = claim_near(end, rts::view::mirror(NEAR_GOLD));
     assert!(buildings::upgraded(&end.terrain, red, Kind::Hotel), "red's hotel went up");
-    assert_eq!(end.control.claim, Some(claim_near(end, NEAR_GOLD)));
+    assert_eq!(end.controls[0].claim, Some(claim_near(end, NEAR_GOLD)));
     assert_eq!(end.squads_of(Team::Blue).count(), 2);
 }

@@ -1,5 +1,9 @@
-//! The player's hand: the pointer, what is selected, the groups, the box being
-//! dragged, and the orders the mouse gives. Only blue's squads are selected.
+//! A player's hand: the pointer, what is selected, the groups, the box being
+//! dragged, and the orders the mouse gives. There is a `Control` a seat, seat 0
+//! blue's and seat 1 red's, each with its own camera and its own previous
+//! input; a seat selects and orders only its side's squads, and attacks the
+//! other's. What follows is said for blue; red's is the same, the sides the
+//! other way.
 //!
 //! Left click or drag a box to select, Shift to add. Right-click to move, or on
 //! an enemy squad or the enemy's fort to attack, Shift to queue: dynamiters
@@ -47,11 +51,18 @@ pub struct Marker {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Control {
+    /// The side this seat plays.
+    pub team: Team,
+    /// The input of the last step, for `newly_pressed`.
+    pub prev: Input,
+    /// Whether this seat has given any input: a button, a key or the pointer
+    /// over the window. Red's computer gives way to a person in seat 1 then.
+    pub played: bool,
     /// The world point at the view's top-left.
     pub camera: Vec2,
     /// The pointer of the last step, for drawing it.
     pub pointer: Option<(i32, i32)>,
-    /// Ids of blue squads, in the order they were selected.
+    /// Ids of the side's squads, in the order they were selected.
     pub selected: Vec<u32>,
     /// Ten groups, by digit.
     pub groups: Vec<Vec<u32>>,
@@ -62,20 +73,23 @@ pub struct Control {
     pub marker: Option<Marker>,
     /// Whether a throw is being aimed: the next left click in the view is it.
     pub aiming: bool,
-    /// Whether blue's fort is selected, and no squad.
+    /// Whether the side's fort is selected, and no squad.
     #[serde(default)]
     pub fort: bool,
-    /// The claim of blue's selected, and no squad, by id.
+    /// The claim of the side's selected, and no squad, by id.
     #[serde(default)]
     pub claim: Option<u32>,
-    /// The shop of blue's selected, standing by its fort, and no squad.
+    /// The shop of the side's selected, standing by its fort, and no squad.
     #[serde(default)]
     pub shop: Option<buildings::Kind>,
 }
 
 impl Control {
-    pub fn new(camera: Vec2) -> Control {
+    pub fn new(team: Team, camera: Vec2) -> Control {
         Control {
+            team,
+            prev: Input::NONE,
+            played: false,
             camera: view::clamp_camera(camera),
             pointer: None,
             selected: Vec::new(),
@@ -159,9 +173,10 @@ pub fn spread(p: Vec2, n: usize, team: Team, terrain: &Terrain) -> Vec<Vec2> {
         .collect()
 }
 
-/// The input of a step made into selection, orders and the camera. A panel
-/// button pressed is returned, for the world to do: `buttons` are the panel's,
-/// `radius` a claim's ring's.
+/// A seat's input of a step made into selection, orders and the camera. A
+/// panel button pressed is returned, for the world to do: `buttons` are the
+/// seat's panel's, `radius` a claim's ring's. The input is pressed against
+/// the control's previous one, which the world sets after the step.
 #[allow(clippy::too_many_arguments)]
 pub fn step(
     control: &mut Control,
@@ -169,14 +184,14 @@ pub fn step(
     terrain: &Terrain,
     buttons: &[Button],
     input: &Input,
-    prev: &Input,
     tick: u32,
     tuning: &ViewTuning,
     radius: f32,
     events: &mut Vec<Event>,
 ) -> Option<Action> {
     let mut action = None;
-    let pressed = input.newly_pressed(prev);
+    let prev = control.prev;
+    let pressed = input.newly_pressed(&prev);
     control.pointer = input.pointer;
     control.camera = view::step_camera(control.camera, input, tuning);
     if control.marker.as_ref().is_some_and(|marker| marker.until <= tick) {
@@ -259,26 +274,27 @@ pub fn step(
 }
 
 /// The squads selected by a click at `start` or a box from `start` to `end`;
-/// a click on no squad but a shop of blue's standing selects the shop, on
-/// blue's fort or a lot of its the fort, and on a claim of blue's, the claim.
+/// a click on no squad but a shop of the side's standing selects the shop, on
+/// its fort or a lot of its the fort, and on a claim of its, the claim.
 fn select(control: &mut Control, squads: &[Squad], terrain: &Terrain, start: Vec2, end: Vec2, add: bool, radius: f32) {
+    let team = control.team;
     let click = (end.x - start.x).abs() < CLICK && (end.y - start.y).abs() < CLICK;
-    let nobody = squad_at(squads, end, Team::Blue).is_none();
-    if click && nobody && let Some(shop) = shop_at(terrain, end, Team::Blue) {
+    let nobody = squad_at(squads, end, team).is_none();
+    if click && nobody && let Some(shop) = shop_at(terrain, end, team) {
         control.selected.clear();
         control.fort = false;
         control.claim = None;
         control.shop = Some(shop);
         return;
     }
-    if click && nobody && base_at(terrain, end, Team::Blue) {
+    if click && nobody && base_at(terrain, end, team) {
         control.selected.clear();
         control.fort = true;
         control.claim = None;
         control.shop = None;
         return;
     }
-    if click && nobody && let Some(claim) = claim_at(terrain, end, Team::Blue, radius) {
+    if click && nobody && let Some(claim) = claim_at(terrain, end, team, radius) {
         control.selected.clear();
         control.fort = false;
         control.claim = Some(claim);
@@ -289,7 +305,7 @@ fn select(control: &mut Control, squads: &[Squad], terrain: &Terrain, start: Vec
     control.claim = None;
     control.shop = None;
     let picked: Vec<u32> = if click {
-        squad_at(squads, end, Team::Blue).into_iter().collect()
+        squad_at(squads, end, team).into_iter().collect()
     } else {
         let rect = Rect::new(
             start.x.min(end.x),
@@ -299,7 +315,7 @@ fn select(control: &mut Control, squads: &[Squad], terrain: &Terrain, start: Vec
         );
         squads
             .iter()
-            .filter(|squad| squad.team == Team::Blue && squad.men.iter().any(|man| rect.contains(man.pos)))
+            .filter(|squad| squad.team == team && squad.men.iter().any(|man| rect.contains(man.pos)))
             .map(|squad| squad.id)
             .collect()
     };
@@ -333,9 +349,10 @@ fn order(
     if chosen.is_empty() {
         return;
     }
-    let enemy = squad_at(squads, at, Team::Red);
-    let fort = fort_at(terrain, at, Team::Red);
-    let building = building_at(terrain, at, Team::Red);
+    let foe = control.team.other();
+    let enemy = squad_at(squads, at, foe);
+    let fort = fort_at(terrain, at, foe);
+    let building = building_at(terrain, at, foe);
     let attack = enemy.is_some() || fort.is_some() || building.is_some();
     match (enemy, fort, building) {
         (Some(target), _, _) => {
@@ -354,7 +371,7 @@ fn order(
             }
         }
         (None, None, None) => {
-            let spots = spread(at, chosen.len(), Team::Blue, terrain);
+            let spots = spread(at, chosen.len(), control.team, terrain);
             for (&i, to) in chosen.iter().zip(spots) {
                 squads[i].order(Order::Move { to }, queue);
             }
@@ -409,16 +426,16 @@ pub fn turn_stance(control: &Control, squads: &mut [Squad]) {
 /// Drops the shop selected when it no longer stands.
 pub fn prune_shop(control: &mut Control, terrain: &Terrain) {
     if let Some(kind) = control.shop
-        && !buildings::standing(terrain, Team::Blue, kind)
+        && !buildings::standing(terrain, control.team, kind)
     {
         control.shop = None;
     }
 }
 
-/// Drops the claim selected when blue no longer holds it.
+/// Drops the claim selected when the side no longer holds it.
 pub fn prune_claim(control: &mut Control, terrain: &Terrain) {
     if let Some(id) = control.claim
-        && !terrain.claims.iter().any(|claim| claim.id == id && claim.owner == Some(Team::Blue))
+        && !terrain.claims.iter().any(|claim| claim.id == id && claim.owner == Some(control.team))
     {
         control.claim = None;
     }
@@ -426,7 +443,8 @@ pub fn prune_claim(control: &mut Control, terrain: &Terrain) {
 
 /// Drops squads that are gone from the selection and the groups.
 pub fn prune(control: &mut Control, squads: &[Squad]) {
-    let alive = |id: &u32| squads.iter().any(|squad| squad.id == *id && squad.team == Team::Blue);
+    let team = control.team;
+    let alive = |id: &u32| squads.iter().any(|squad| squad.id == *id && squad.team == team);
     control.selected.retain(alive);
     for group in &mut control.groups {
         group.retain(alive);
@@ -436,21 +454,21 @@ pub fn prune(control: &mut Control, squads: &[Squad]) {
     }
 }
 
-/// The mark round blue's fort and its lots when it is selected, or round the
-/// shop selected.
+/// The mark round the side's fort and its lots when it is selected, or round
+/// the shop selected.
 pub fn draw_fort_mark(d: &mut DrawList, control: &Control, terrain: &Terrain) {
     let mark = Color::hex(0xe8f070);
-    if let Some(shop) = control.shop.and_then(|kind| buildings::of(terrain, Team::Blue, kind)) {
+    if let Some(shop) = control.shop.and_then(|kind| buildings::of(terrain, control.team, kind)) {
         let r = shop.rect();
         d.rect_outline(Rect::new(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0), mark).tag("shop_mark", shop.id);
     }
     if !control.fort {
         return;
     }
-    let fort = terrain.fort(Team::Blue);
+    let fort = terrain.fort(control.team);
     let r = fort.rect();
     d.rect_outline(Rect::new(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0), mark).tag("fort_mark", 0);
-    for building in terrain.buildings.iter().filter(|b| b.claim.is_none() && b.team == Team::Blue) {
+    for building in terrain.buildings.iter().filter(|b| b.claim.is_none() && b.team == control.team) {
         let r = building.rect();
         d.rect_outline(Rect::new(r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 2.0), Color::rgba(232, 240, 112, 120))
             .tag("fort_mark", building.id);
@@ -463,7 +481,8 @@ pub fn draw_claim_mark(d: &mut DrawList, control: &Control, terrain: &Terrain, r
     let mark = Color::hex(0xe8f070);
     for k in 0..32 {
         let a = k as f32 * std::f32::consts::TAU / 32.0;
-        let p = claim.pos + vec2(a.cos() * (radius + 2.0), a.sin() * (radius + 2.0) * 0.75);
+        let (sin, cos) = trig::sin_cos(a);
+        let p = claim.pos + vec2(cos * (radius + 2.0), sin * (radius + 2.0) * 0.75);
         d.rect(Rect::new(p.x.floor(), p.y.floor(), 1.0, 1.0), mark).tag("claim_mark", claim.id);
     }
     if let Some(lot) = terrain.buildings.iter().find(|b| b.claim == Some(claim.id)) {
