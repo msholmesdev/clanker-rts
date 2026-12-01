@@ -100,7 +100,7 @@ pub enum Idle {
 pub fn idle(squad: &mut Squad, seen: &[Seen], terrain: &Terrain, tuning: &SquadsTuning) -> Idle {
     let post = *squad.post.get_or_insert(squad.pos);
     match squad.stance {
-        Stance::Hold => answer(squad, seen, tuning, post),
+        Stance::Hold => answer(squad, seen, terrain, tuning, post),
         Stance::Retreat => {
             let Some(fort) = terrain.forts.iter().find(|fort| fort.team == squad.team && fort.hp > 0.0) else {
                 squad.falling_back = false;
@@ -115,7 +115,7 @@ pub fn idle(squad: &mut Squad, seen: &[Seen], terrain: &Terrain, tuning: &Squads
         }
         Stance::Fight => {
             let kt = tuning.of(squad.kind);
-            let enemy = |other: &&Seen| other.team != squad.team && !other.men.is_empty();
+            let enemy = |other: &&Seen| terrain.foes(other.team, squad.team) && !other.men.is_empty();
             let attacker = squad.attacker.and_then(|id| seen.iter().filter(enemy).find(|other| other.id == id));
             let near = || {
                 seen.iter()
@@ -152,9 +152,11 @@ pub fn idle(squad: &mut Squad, seen: &[Seen], terrain: &Terrain, tuning: &Squads
 /// A holding squad's step: shot at from beyond its range by a squad within
 /// the leash of its post, it walks in until it can answer, then stands and
 /// fires; with no such attacker it walks back to its post.
-fn answer(squad: &mut Squad, seen: &[Seen], tuning: &SquadsTuning, post: Vec2) -> Idle {
+fn answer(squad: &mut Squad, seen: &[Seen], terrain: &Terrain, tuning: &SquadsTuning, post: Vec2) -> Idle {
     let kt = tuning.of(squad.kind);
-    let foe = squad.attacker.and_then(|id| seen.iter().find(|o| o.id == id && o.team != squad.team && !o.men.is_empty()));
+    let foe = squad
+        .attacker
+        .and_then(|id| seen.iter().find(|o| o.id == id && terrain.foes(o.team, squad.team) && !o.men.is_empty()));
     // A squad that cannot fire has nothing to answer with.
     if let Some(foe) = foe.filter(|_| kt.range > 0.0) {
         if foe.nearest(post).1 <= tuning.leash + kt.range {

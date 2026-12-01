@@ -40,10 +40,10 @@ impl Man {
             hp,
             reload: 0,
             walk: 0,
-            facing_left: team == Team::Red,
+            facing_left: team.sign() < 0.0,
             aim: 0,
             burst: 0,
-            heading: if team == Team::Red { std::f32::consts::PI } else { 0.0 },
+            heading: if team.sign() < 0.0 { std::f32::consts::PI } else { 0.0 },
         }
     }
 }
@@ -192,7 +192,7 @@ pub fn slot(i: usize, n: usize, spacing: f32, team: Team) -> Vec2 {
 
 /// Each squad's step: drop finished orders, walk the order in hand, and bring
 /// the men to their places, a wagon turning the way it rolls.
-pub fn step(squads: &mut [Squad], terrain: &Terrain, arms: &[SquadsTuning; 2]) {
+pub fn step(squads: &mut [Squad], terrain: &Terrain, arms: &[SquadsTuning; crate::kinds::TEAMS]) {
     let seen: Vec<Seen> = squads.iter().map(Seen::of).collect();
     for squad in squads.iter_mut() {
         let tuning = &arms[squad.team.index()];

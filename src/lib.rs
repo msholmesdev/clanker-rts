@@ -22,6 +22,7 @@ pub mod figures;
 pub mod hud;
 pub mod improvements;
 pub mod kinds;
+pub mod modes;
 pub mod scenarios;
 pub mod squads;
 pub mod stances;
@@ -38,6 +39,7 @@ use control::Control;
 use economy::{Economy, EconomyTuning, FortsTuning};
 use hud::Action;
 use improvements::ImprovementsTuning;
+use modes::Mode;
 use squads::{Kind, Order, Squad, SquadsTuning, Team};
 use terrain::{CoverTuning, Terrain};
 use tnt::TntTuning;
@@ -51,6 +53,10 @@ use wagons::Wagons;
 pub struct Tuning {
     /// `title`, or a start of `scenarios`, which skips the title.
     pub start: String,
+    /// The kind of match: its map, its sides and who is allied with whom. The
+    /// title's buttons change it.
+    #[serde(default)]
+    pub mode: Mode,
     pub view: ViewTuning,
     pub squads: SquadsTuning,
     pub cover: CoverTuning,
@@ -130,9 +136,10 @@ pub enum Screen {
     Title,
     Play,
     Paused,
-    /// Red's fort fell.
+    /// The match is over, and blue's alliance won it: in a duel, red's fort
+    /// fell.
     Won,
-    /// Blue's fort fell.
+    /// The match is over, and blue's alliance did not win it.
     Lost,
 }
 
@@ -167,6 +174,11 @@ pub struct World {
     pub ai: Ai,
     /// Each seat's hand, by seat: blue's, then red's.
     pub controls: [Control; SEATS],
+    /// The alliance that won (`Terrain::alliances`), once the match is over
+    /// and one alone is left; `None` while it goes on, or when it ended with
+    /// every person's fort fallen and the computer's sides still fighting.
+    #[serde(default)]
+    pub winner: Option<u8>,
 }
 
 impl World {
@@ -222,20 +234,42 @@ impl World {
     }
 
     /// Back to the title, with a new match behind it, the tuning kept, who
-    /// has played each seat, and red's level as the title last chose it.
+    /// has played each seat, and the computer's level as the title last chose
+    /// it.
     fn back_to_title(&mut self) {
+        self.rebuild(self.tuning.clone());
+    }
+
+    /// On the title, a new match of `mode` behind it.
+    fn choose_mode(&mut self, mode: Mode) {
         let mut tuning = self.tuning.clone();
+        tuning.mode = mode;
+        self.rebuild(tuning);
+    }
+
+    /// A new match of `tuning` behind the title, from a seed of this one's,
+    /// with who has played each seat and the computer's level kept.
+    fn rebuild(&mut self, mut tuning: Tuning) {
         let start = std::mem::replace(&mut tuning.start, "title".into());
         let seed = u64::from(self.rng.u32());
         let played = self.controls.each_ref().map(|control| control.played);
         let level = self.ai.side(Team::Red).level;
         *self = World::new(seed, tuning);
         self.tuning.start = start;
-        self.ai.sides[Team::Red.index()].level = level;
+        self.set_level(level);
         for (control, played) in self.controls.iter_mut().zip(played) {
             control.played = played;
         }
         self.give_way();
+    }
+
+    /// The level of every side but blue's, red's and in a match of more,
+    /// green's and yellow's: the title chooses one for all of the computer's
+    /// foes and friends alike. Blue's is `ai.blue_level`, for self-play.
+    fn set_level(&mut self, level: ai::Level) {
+        for team in [Team::Red, Team::Green, Team::Yellow] {
+            self.ai.sides[team.index()].level = level;
+        }
     }
 
     /// Red's computer stops, and forgets its duties, once a person plays seat
@@ -244,6 +278,55 @@ impl World {
         let red = Team::Red.index();
         if self.controls[red].played && self.ai.sides[red].on {
             self.ai.sides[red].stand_down();
+        }
+    }
+
+    /// Whether a person plays `seat`: seat 0 always, seat 1 once it has given
+    /// input.
+    pub fn person(&self, seat: usize) -> bool {
+        seat == 0 || self.controls[seat].played
+    }
+
+    /// The end, if the match is over: `Some(winner)` once one alliance alone
+    /// has a fort standing, the winner that alliance, or once no person has a
+    /// fort standing, the winner `None` while the computer's sides fight on.
+    pub fn decided(&self) -> Option<Option<u8>> {
+        let terrain = &self.terrain;
+        let mut standing: Vec<u8> =
+            terrain.teams().into_iter().filter(|team| terrain.stands(*team)).map(|team| terrain.alliance(team)).collect();
+        standing.sort_unstable();
+        standing.dedup();
+        if standing.len() <= 1 {
+            return Some(standing.first().copied());
+        }
+        let anyone = (0..SEATS).any(|seat| self.person(seat) && terrain.stands(Team::of_seat(seat)));
+        if anyone { None } else { Some(None) }
+    }
+
+    /// The sides whose fort has fallen while the match goes on are out: their
+    /// squads scatter, their training stops, their claims are no one's, their
+    /// buildings are ruins and their computer stops.
+    fn rout(&mut self) {
+        let out: Vec<Team> = self.terrain.teams().into_iter().filter(|team| !self.terrain.stands(*team)).collect();
+        for team in out {
+            self.squads.retain(|squad| squad.team != team);
+            self.economy.training.retain(|training| training.team != team);
+            for claim in &mut self.terrain.claims {
+                if claim.owner == Some(team) {
+                    claim.owner = None;
+                    claim.held = 0;
+                }
+                if claim.taker == Some(team) {
+                    claim.taker = None;
+                    claim.progress = 0;
+                }
+            }
+            for building in self.terrain.buildings.iter_mut().filter(|b| b.team == team && b.stage != buildings::Stage::Lot) {
+                building.stage = buildings::Stage::Ruin;
+                building.hp = 0.0;
+                building.bought.clear();
+            }
+            self.ai.sides[team.index()].stand_down();
         }
     }
 
@@ -289,16 +372,24 @@ impl Game for World {
         AssetFile { name: "palette.txt", bytes: include_bytes!("../assets/palette.txt") },
         AssetFile { name: "units.sprites", bytes: include_bytes!("../assets/units.sprites") },
         AssetFile { name: "units_red.sprites", bytes: include_bytes!("../assets/units_red.sprites") },
+        AssetFile { name: "units_green.sprites", bytes: include_bytes!("../assets/units_green.sprites") },
+        AssetFile { name: "units_yellow.sprites", bytes: include_bytes!("../assets/units_yellow.sprites") },
         AssetFile { name: "wagons.sprites", bytes: include_bytes!("../assets/wagons.sprites") },
         AssetFile { name: "wagons_red.sprites", bytes: include_bytes!("../assets/wagons_red.sprites") },
+        AssetFile { name: "wagons_green.sprites", bytes: include_bytes!("../assets/wagons_green.sprites") },
+        AssetFile { name: "wagons_yellow.sprites", bytes: include_bytes!("../assets/wagons_yellow.sprites") },
         AssetFile { name: "forts.sprites", bytes: include_bytes!("../assets/forts.sprites") },
         AssetFile { name: "forts_red.sprites", bytes: include_bytes!("../assets/forts_red.sprites") },
+        AssetFile { name: "forts_green.sprites", bytes: include_bytes!("../assets/forts_green.sprites") },
+        AssetFile { name: "forts_yellow.sprites", bytes: include_bytes!("../assets/forts_yellow.sprites") },
         AssetFile { name: "claims.sprites", bytes: include_bytes!("../assets/claims.sprites") },
         AssetFile { name: "shadows.sprites", bytes: include_bytes!("../assets/shadows.sprites") },
         AssetFile { name: "terrain.sprites", bytes: include_bytes!("../assets/terrain.sprites") },
         AssetFile { name: "ground.sprites", bytes: include_bytes!("../assets/ground.sprites") },
         AssetFile { name: "ui.sprites", bytes: include_bytes!("../assets/ui.sprites") },
         AssetFile { name: "ui_red.sprites", bytes: include_bytes!("../assets/ui_red.sprites") },
+        AssetFile { name: "ui_green.sprites", bytes: include_bytes!("../assets/ui_green.sprites") },
+        AssetFile { name: "ui_yellow.sprites", bytes: include_bytes!("../assets/ui_yellow.sprites") },
         AssetFile { name: "tnt.sprites", bytes: include_bytes!("../assets/tnt.sprites") },
         AssetFile { name: "minimap.sprites", bytes: include_bytes!("../assets/minimap.sprites") },
         AssetFile { name: "world.map", bytes: include_bytes!("../assets/world.map") },
@@ -321,7 +412,9 @@ impl Game for World {
     const POINTER: bool = true;
     const KEYS: bool = true;
     /// Blue and red. Seat 1 holds nothing in a game of one player, and red's
-    /// computer plays it.
+    /// computer plays it. Green and yellow, in a match of three or four, are
+    /// always the computer's: the engine's match waits for every seat, so a
+    /// seat a side would keep a match of one person from starting.
     const PLAYERS: u32 = SEATS as u32;
     /// Where a match of two is played: the game's own database (the engine's
     /// A119). `cargo ship module` publishes the lockstep module to it, and
@@ -338,7 +431,8 @@ impl Game for World {
 
     fn new(seed: u64, tuning: Tuning) -> Self {
         let mut ids = Ids::new();
-        let terrain = Terrain::new(Map::load::<World>("world"), &mut ids, &tuning.cover, tuning.forts.hp);
+        let mode = tuning.mode;
+        let terrain = Terrain::new(Map::load::<World>(mode.map()), &mut ids, &tuning.cover, tuning.forts.hp, mode);
         let start = tuning.start.clone();
         let economy = Economy::new(&tuning.economy);
         let mut world = World {
@@ -356,6 +450,7 @@ impl Game for World {
             economy,
             ai: Ai::default(),
             controls: [Control::new(Team::Blue, Vec2::ZERO), Control::new(Team::Red, Vec2::ZERO)],
+            winner: None,
         };
         match start.as_str() {
             "title" => scenarios::build(&mut world, "match"),
@@ -364,9 +459,11 @@ impl Game for World {
                 world.screen = Screen::Play;
             }
         }
-        // Red's view is the twin of blue's: at its own fort in a match.
+        // Red's view is the twin of blue's about their forts: at its own fort
+        // in a match, and in a duel the point twin of blue's.
         let middle = world.controls[0].camera + vec2(view::SCREEN_W / 2.0, view::VIEW_H / 2.0);
-        world.controls[1].camera = view::centered_on(view::mirror(middle));
+        let (blue, red) = (world.terrain.fort(Team::Blue), world.terrain.fort(Team::Red));
+        world.controls[1].camera = view::centered_on(red.pos + terrain::twin_offset(blue, red, middle - blue.pos));
         world
     }
 
@@ -401,15 +498,23 @@ impl Game for World {
         match self.screen {
             Screen::Title => {
                 point(self);
-                // Seat 0's click on a level of the title chooses it for red's
-                // computer; any other click, or `start`, rides.
+                // Seat 0's click on a level of the title chooses it for the
+                // computer's sides; either seat's click on a mode's button
+                // chooses the mode; any other click, or `start`, rides.
                 let level = if pressed[0].mouse_left { hud::level_at(self, 0, held[0].pointer) } else { None };
                 if let Some(level) = level {
-                    self.ai.sides[Team::Red.index()].level = level;
+                    self.set_level(level);
                     events.push(Event::LevelChosen { level });
                 }
+                let chosen = held.iter().zip(&pressed).find_map(|(input, pressed)| {
+                    if pressed.mouse_left { input.pointer.and_then(hud::mode_at) } else { None }
+                });
                 let click = pressed.iter().enumerate().any(|(seat, pressed)| pressed.mouse_left && (seat != 0 || level.is_none()));
-                if start || click {
+                if let Some(mode) = chosen {
+                    if mode != self.tuning.mode {
+                        self.choose_mode(mode);
+                    }
+                } else if start || click {
                     self.show(Screen::Play);
                     events.push(Event::Started);
                 }
@@ -455,7 +560,7 @@ impl Game for World {
                 }
                 ai::step(self, events);
                 let news = events.len();
-                let arms = improvements::both_arms(&self.terrain, &self.tuning);
+                let arms = improvements::all_arms(&self.terrain, &self.tuning);
                 squads::step(&mut self.squads, &self.terrain, &arms);
                 combat::step(
                     &mut self.squads,
@@ -478,9 +583,21 @@ impl Game for World {
                     control::prune_shop(control, &self.terrain);
                 }
                 ai::prune(&mut self.ai, &self.squads);
-                if let Some(fort) = self.terrain.forts.iter().find(|fort| fort.hp <= 0.0) {
-                    let screen = if fort.team == Team::Red { Screen::Won } else { Screen::Lost };
-                    self.show(screen);
+                match self.decided() {
+                    Some(winner) => {
+                        self.winner = winner;
+                        let won = winner == Some(self.terrain.alliance(Team::Blue));
+                        self.show(if won { Screen::Won } else { Screen::Lost });
+                    }
+                    None => {
+                        self.rout();
+                        for control in &mut self.controls {
+                            control::prune(control, &self.squads);
+                            control::prune_claim(control, &self.terrain);
+                            control::prune_shop(control, &self.terrain);
+                        }
+                        ai::prune(&mut self.ai, &self.squads);
+                    }
                 }
             }
         }
@@ -598,7 +715,7 @@ impl Game for World {
                 return Err(format!("squad {} of {:?} has a throw order", squad.id, squad.kind));
             }
         }
-        for team in [Team::Blue, Team::Red] {
+        for team in Team::ALL {
             let side = self.ai.side(team);
             for (i, duty) in side.duties.iter().enumerate() {
                 if !self.squads_of(team).any(|squad| squad.id == duty.squad) {
@@ -681,14 +798,28 @@ impl Game for World {
                 }
             }
         }
-        let fallen = self.terrain.forts.iter().find(|fort| fort.hp <= 0.0).map(|fort| fort.team);
-        let over = match self.screen {
-            Screen::Won => Some(Team::Red),
-            Screen::Lost => Some(Team::Blue),
-            _ => None,
-        };
-        if fallen != over {
-            return Err(format!("the fort fallen is {fallen:?} but the screen is {:?}", self.screen));
+        let over = matches!(self.screen, Screen::Won | Screen::Lost);
+        let decided = self.decided();
+        if over != decided.is_some() {
+            return Err(format!("the match is decided as {decided:?} but the screen is {:?}", self.screen));
+        }
+        if over {
+            let won = self.winner == Some(self.terrain.alliance(Team::Blue));
+            if decided != Some(self.winner) || won != (self.screen == Screen::Won) {
+                return Err(format!("the winner is {:?}, decided {decided:?}, on {:?}", self.winner, self.screen));
+            }
+        } else if self.winner.is_some() {
+            return Err(format!("alliance {:?} won a match that goes on", self.winner));
+        } else {
+            for team in self.terrain.teams().into_iter().filter(|team| !self.terrain.stands(*team)) {
+                if self.squads_of(team).next().is_some() || self.terrain.claims.iter().any(|c| c.owner == Some(team)) {
+                    return Err(format!("{team:?} is out, its fort fallen, but has squads or claims"));
+                }
+            }
+        }
+        let teams = self.terrain.teams();
+        if let Some(squad) = self.squads.iter().find(|squad| !teams.contains(&squad.team)) {
+            return Err(format!("squad {} is {:?}'s, a side with no fort in {:?}", squad.id, squad.team, self.tuning.mode));
         }
         Ok(())
     }

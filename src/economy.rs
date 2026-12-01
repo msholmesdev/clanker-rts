@@ -62,7 +62,7 @@ pub struct FortsTuning {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Economy {
     /// Each side's money, by `Team::index`.
-    pub money: [u32; 2],
+    pub money: [u32; crate::kinds::TEAMS],
     /// The recruits paid for and not yet out, in the order they were paid
     /// for; the first of each door trains, the rest wait.
     #[serde(default)]
@@ -86,7 +86,7 @@ pub const QUEUE: usize = 5;
 
 impl Economy {
     pub fn new(tuning: &EconomyTuning) -> Economy {
-        Economy { money: [tuning.start_money; 2], training: Vec::new() }
+        Economy { money: [tuning.start_money; crate::kinds::TEAMS], training: Vec::new() }
     }
 
     pub fn money(&self, team: Team) -> u32 {
@@ -133,23 +133,32 @@ pub fn step(
     let guarded: Vec<u32> =
         terrain.claims.iter().filter(|claim| buildings::guarded(terrain, claim)).map(|claim| claim.id).collect();
     let mut lost = Vec::new();
+    let terrain_alliances = terrain.alliances;
     for claim in &mut terrain.claims {
         if claim.owner.is_some() {
             claim.held = claim.held.saturating_add(1);
         }
-        let here = |team: Team| squads.iter().any(|squad| squad.team == team && inside(claim, squad.pos, et.claim_radius));
-        match (here(Team::Blue), here(Team::Red)) {
-            // Both: contested, nothing moves.
-            (true, true) => {}
-            (false, false) => {
+        // The sides on it, and their alliances.
+        let here: Vec<Team> = Team::ALL
+            .into_iter()
+            .filter(|team| squads.iter().any(|squad| squad.team == *team && inside(claim, squad.pos, et.claim_radius)))
+            .collect();
+        let mut sides: Vec<u8> = here.iter().map(|team| terrain_alliances[team.index()]).collect();
+        sides.dedup();
+        match (here.first(), sides.len()) {
+            // Foes on it: contested, nothing moves.
+            (_, 2..) => {}
+            (None, _) => {
                 claim.progress = claim.progress.saturating_sub(1);
                 if claim.progress == 0 {
                     claim.taker = None;
                 }
             }
-            (blue, _) => {
-                let team = if blue { Team::Blue } else { Team::Red };
-                if claim.owner == Some(team) {
+            (Some(&first), _) => {
+                // Allies alone on it: the one taking it goes on, else the first.
+                let team = claim.taker.filter(|taker| here.contains(taker)).unwrap_or(first);
+                let alliance = terrain_alliances[team.index()];
+                if claim.owner.is_some_and(|owner| terrain_alliances[owner.index()] == alliance) {
                     claim.taker = None;
                     claim.progress = 0;
                 } else if guarded.contains(&claim.id) {
@@ -177,7 +186,7 @@ pub fn step(
     }
 
     if et.pay_every > 0 && tick.is_multiple_of(et.pay_every) {
-        for team in [Team::Blue, Team::Red] {
+        for team in terrain.teams().into_iter().filter(|team| terrain.stands(*team)) {
             let amount = income(terrain, tuning, team);
             economy.money[team.index()] += amount;
             events.push(Event::Paid { team, amount });
@@ -396,11 +405,8 @@ pub fn draw_claims(d: &mut DrawList, terrain: &Terrain, tuning: &Tuning, tick: u
             draw_stakes(d, claim, lot, tuning.claim_radius, build_steps);
         }
         d.sprite(claim.kind.sprite(), claim.pos).tag("claim", claim.id);
-        let frame = match claim.owner {
-            None => 0,
-            Some(Team::Blue) => 1,
-            Some(Team::Red) => 2,
-        };
+        // Nobody's, then a frame a side, by `Team::index`.
+        let frame = claim.owner.map_or(0, |team| team.index() as u32 + 1);
         d.sprite("flag", claim.pos + claim.kind.flag()).frame(frame).tag("claim", claim.id);
     }
 }

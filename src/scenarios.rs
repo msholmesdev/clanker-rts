@@ -10,7 +10,7 @@ use crate::buildings::{self, Stage};
 use crate::improvements::{self, Improvement};
 use crate::squads::{Kind, Team};
 use crate::view::{self, mirror};
-use crate::World;
+use crate::{World, terrain};
 
 /// Every start `build` knows.
 pub const NAMES: [&str; 12] =
@@ -36,21 +36,29 @@ pub fn build(world: &mut World, name: &str) {
     match name {
         "match" => {
             // Each side: two squads of pistoleros and one of riflemen, outside
-            // its fort's gate.
-            let gate = world.terrain.fort(Team::Blue).pos + vec2(48.0, 0.0);
+            // its fort's gate, the twins of blue's about the forts (in a duel
+            // red's are blue's turned about the map's middle).
+            let blue = world.terrain.fort(Team::Blue).clone();
+            let gate = blue.pos + vec2(48.0, 0.0);
+            let teams = world.terrain.teams();
             for (kind, at) in [
                 (Kind::Pistolero, vec2(8.0, -30.0)),
                 (Kind::Pistolero, vec2(8.0, 30.0)),
                 (Kind::Rifleman, vec2(20.0, 0.0)),
             ] {
-                world.spawn(Team::Blue, kind, gate + at);
-                world.spawn(Team::Red, kind, mirror(gate + at));
+                for &team in &teams {
+                    let fort = world.terrain.fort(team).clone();
+                    world.spawn(team, kind, fort.pos + terrain::twin_offset(&blue, &fort, gate + at - blue.pos));
+                }
             }
             world.controls[0].camera = view::centered_on(gate + vec2(120.0, -20.0));
+            // The computer plays every side but blue's as `ai.red` says, at
+            // `ai.level`, and blue's as `ai.blue` does, at `ai.blue_level`.
             let at = &world.tuning.ai;
-            for (team, on, level) in [(Team::Red, at.red, at.level), (Team::Blue, at.blue, at.blue_level)] {
+            for team in Team::ALL {
+                let (on, level) = if team == Team::Blue { (at.blue, at.blue_level) } else { (at.red, at.level) };
                 let side = &mut world.ai.sides[team.index()];
-                side.on = on;
+                side.on = on && teams.contains(&team);
                 side.level = level;
             }
         }

@@ -95,7 +95,7 @@ fn a_click_on_the_fort_shows_the_build_buttons_and_a_building_goes_up_for_its_co
 #[test]
 fn each_kind_needs_its_buildings_the_gatling_both() {
     let mut world = common::world("match");
-    world.economy.money = [5000, 0];
+    world.economy.money = [5000, 0, 0, 0];
     let mut events = Vec::new();
     let mut recruits = |world: &mut World, kind| economy::recruit(world, Team::Blue, kind, &mut events);
     for kind in [squads::Kind::Rifleman, squads::Kind::Dynamiter, squads::Kind::Gunner, squads::Kind::Gatling] {

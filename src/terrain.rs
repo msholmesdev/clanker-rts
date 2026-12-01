@@ -8,6 +8,8 @@ use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::buildings::{self, Building, BuildingsTuning, LOT, Stage};
+use crate::kinds::TEAMS;
+use crate::modes::Mode;
 use crate::squads::Team;
 use crate::view::WORLD_W;
 
@@ -204,13 +206,16 @@ impl Fort {
         wall + out * 12.0
     }
 
-    /// The way out of its gate: right for blue's, left for red's, whose fort is
-    /// blue's turned about the map's middle.
+    /// The way out of its gate: toward the middle, right for a fort on the
+    /// west half and left for one on the east, whose fort is the west's turned
+    /// about the map's middle.
     pub fn out(&self) -> Vec2 {
-        match self.team {
-            Team::Blue => vec2(1.0, 0.0),
-            Team::Red => vec2(-1.0, 0.0),
-        }
+        if self.pos.x < WORLD_W / 2.0 { vec2(1.0, 0.0) } else { vec2(-1.0, 0.0) }
+    }
+
+    /// Whether it is drawn flipped, its gate on its left: on the east half.
+    pub fn flipped(&self) -> bool {
+        self.out().x < 0.0
     }
 
     /// The open ground just outside its gate.
@@ -228,19 +233,30 @@ pub struct Terrain {
     /// The lots by the forts and what stands on them, by id.
     #[serde(default)]
     pub buildings: Vec<Building>,
+    /// Each side's alliance, by `Team::index`, from the match's `Mode`: sides
+    /// of the same number are friends, the rest foes.
+    #[serde(default = "lone")]
+    pub alliances: [u8; TEAMS],
+}
+
+/// Every side alone.
+fn lone() -> [u8; TEAMS] {
+    [0, 1, 2, 3]
 }
 
 impl Terrain {
     /// The map's spawns made into cover, claims, forts and the forts' lots, then
-    /// the claims' lots, ids from `ids`. A fort's lot is its side's by the half
-    /// of the map it is on; a claim's lot is the one nearest it, and the middle
-    /// claim has two, one on each half, its side's.
-    pub fn new(map: Map, ids: &mut Ids, tuning: &CoverTuning, fort_hp: f32) -> Terrain {
+    /// the claims' lots, ids from `ids`. `fort_N` is the side `mode` gives its
+    /// Nth fort. A fort's lot is the side's of the fort nearest it; a claim's
+    /// lot is the one nearest it, and the middle claim of Twin Mesas has two,
+    /// one on each half, the nearer fort's side's.
+    pub fn new(map: Map, ids: &mut Ids, tuning: &CoverTuning, fort_hp: f32, mode: Mode) -> Terrain {
         let mut cover = Vec::new();
         let mut claims = Vec::new();
         let mut forts = Vec::new();
         let mut buildings = Vec::new();
         let mut upgrades = Vec::new();
+        let mut lots = Vec::new();
         for spawn in map.spawns() {
             let rect = map.cell_rect(spawn.cell);
             let middle = rect.center();
@@ -261,19 +277,31 @@ impl Terrain {
                     let pos = corner + vec2(CELL, CELL);
                     claims.push(Claim { id: ids.next_id(), kind, pos, owner: None, taker: None, progress: 0, held: 0 });
                 }
-                "fort_blue" | "fort_red" => {
-                    let team = if spawn.name == "fort_blue" { Team::Blue } else { Team::Red };
+                name if name.starts_with("fort_") => {
+                    let slot = name["fort_".len()..].parse::<usize>().ok().and_then(|n| n.checked_sub(1));
+                    let Some(&team) = slot.and_then(|slot| mode.slots().get(slot)) else {
+                        panic!("{}: fort `{name}` at {} has no side in {mode:?}", mode.map(), spawn.cell);
+                    };
                     forts.push(Fort { team, pos: corner + vec2(3.0 * CELL, 3.0 * CELL), hp: fort_hp });
                 }
                 name if buildings::Kind::from_spawn(name).is_some() => {
                     let kind = buildings::Kind::from_spawn(name).unwrap_or(buildings::Kind::Saloon);
                     let pos = corner + vec2(LOT / 2.0, LOT / 2.0);
-                    let team = if pos.x < WORLD_W / 2.0 { Team::Blue } else { Team::Red };
-                    buildings.push(Building { id: ids.next_id(), team, kind, pos, hp: 0.0, stage: Stage::Lot, claim: None, bought: Vec::new() });
+                    lots.push((kind, pos));
                 }
                 "upgrade" => upgrades.push(corner + vec2(LOT / 2.0, LOT / 2.0)),
                 other => panic!("world.map: spawn `{other}` at {} is no kind the game knows", spawn.cell),
             }
+        }
+        let nearest = |p: Vec2| {
+            let fort = forts.iter().min_by(|a: &&Fort, b: &&Fort| {
+                a.pos.distance(p).total_cmp(&b.pos.distance(p)).then(a.team.cmp(&b.team))
+            });
+            fort.map_or(Team::Blue, |fort| fort.team)
+        };
+        for (kind, pos) in lots {
+            let team = nearest(pos);
+            buildings.push(Building { id: ids.next_id(), team, kind, pos, hp: 0.0, stage: Stage::Lot, claim: None, bought: Vec::new() });
         }
         // Each claim's lot is the one nearest it, if one is by it; the middle
         // claim has one on each side's half, that side's.
@@ -284,12 +312,37 @@ impl Terrain {
                 by.truncate(1);
             }
             for pos in by {
-                let team = if pos.x < WORLD_W / 2.0 { Team::Blue } else { Team::Red };
+                let team = nearest(pos);
                 let kind = buildings::Kind::Mill;
                 buildings.push(Building { id: ids.next_id(), team, kind, pos, hp: 0.0, stage: Stage::Lot, claim: Some(claim.id), bought: Vec::new() });
             }
         }
-        Terrain { map, cover, claims, forts, buildings }
+        Terrain { map, cover, claims, forts, buildings, alliances: mode.alliances() }
+    }
+
+    /// Whether `a` and `b` fight each other: not the same side, nor allies.
+    pub fn foes(&self, a: Team, b: Team) -> bool {
+        self.alliances[a.index()] != self.alliances[b.index()]
+    }
+
+    /// The alliance of `team`.
+    pub fn alliance(&self, team: Team) -> u8 {
+        self.alliances[team.index()]
+    }
+
+    /// The sides of the match, those with a fort, by `Team::index`.
+    pub fn teams(&self) -> Vec<Team> {
+        Team::ALL.into_iter().filter(|team| self.forts.iter().any(|fort| fort.team == *team)).collect()
+    }
+
+    /// Whether `team`'s fort stands: a side whose fort has fallen is out.
+    pub fn stands(&self, team: Team) -> bool {
+        self.forts.iter().any(|fort| fort.team == team && fort.hp > 0.0)
+    }
+
+    /// The forts of `team`'s foes still standing.
+    pub fn foe_forts(&self, team: Team) -> impl Iterator<Item = &Fort> {
+        self.forts.iter().filter(move |fort| fort.hp > 0.0 && self.foes(fort.team, team))
     }
 
     pub fn fort(&self, team: Team) -> &Fort {
@@ -449,7 +502,7 @@ impl Terrain {
         for fort in &self.forts {
             d.sprite("fort_shadow", fort.pos + SHADOW_AT)
                 .frame(fort_frame(fort.hp, fort_hp))
-                .flip_x(fort.team == Team::Red)
+                .flip_x(fort.flipped())
                 .blend(Blend::Darker)
                 .tag("shadow", fort.team.index() as u32);
         }
@@ -476,6 +529,15 @@ impl Terrain {
             }
         }
     }
+}
+
+/// An offset from fort `a` turned for fort `b`, its twin: across when their
+/// gates face apart, and up and down when they are on different halves of the
+/// map, top and bottom. In a duel it is the point twin, both turned.
+pub fn twin_offset(a: &Fort, b: &Fort, offset: Vec2) -> Vec2 {
+    let low = |fort: &Fort| fort.pos.y < crate::view::WORLD_H / 2.0;
+    let y = if low(a) == low(b) { 1.0 } else { -1.0 };
+    vec2(offset.x * a.out().x * b.out().x, offset.y * y)
 }
 
 /// The frame of a fort with `hp` of `full` left: 0 whole, 1 and 2 broken, 3
@@ -522,10 +584,8 @@ pub fn draw_smoke(d: &mut DrawList, at: Vec2, tick: u32, i: usize, ruin: bool, i
 const FIRES: [(f32, f32); 5] = [(-19.0, -20.0), (6.0, -6.0), (19.0, 18.0), (-8.0, 4.0), (-19.0, 17.0)];
 
 fn draw_fort(d: &mut DrawList, fort: &Fort, tick: u32, full: f32) {
-    let (sprite, flip) = match fort.team {
-        Team::Blue => ("fort_blue", false),
-        Team::Red => ("fort_red", true),
-    };
+    const SPRITES: [&str; TEAMS] = ["fort_blue", "fort_red", "fort_green", "fort_yellow"];
+    let (sprite, flip) = (SPRITES[fort.team.index()], fort.flipped());
     let frame = fort_frame(fort.hp, full);
     let id = fort.team.index() as u32;
     d.sprite(sprite, fort.pos).frame(frame).flip_x(flip).tag("fort", id);

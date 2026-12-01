@@ -144,7 +144,7 @@ pub fn step(
     let (blowing, left): (Vec<Stick>, Vec<Stick>) = tnt.sticks.drain(..).partition(|stick| stick.blows <= tick);
     tnt.sticks = left;
     for stick in blowing {
-        for squad in squads.iter().filter(|squad| squad.team != stick.team) {
+        for squad in squads.iter().filter(|squad| terrain.foes(squad.team, stick.team)) {
             if squad.distance_to(stick.to) - squad.kind.reach() <= tuning.radius {
                 reached.push((squad.id, stick.squad));
             }
