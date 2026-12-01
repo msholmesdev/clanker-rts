@@ -23,19 +23,19 @@ test = false
 name = "ship"
 test = false
 
+# `play`'s `net` feature is the lockstep client of A97, on every target: two
+# players, blue and red, over the game's SpacetimeDB database (`Game::SERVER`).
+# It gives `cargo play --connect`, and the shipped player and the web page the
+# engine's match screen (A120): play alone, host a match, or join one.
 [dependencies]
 rts.workspace = true
-play.workspace = true
+play = { workspace = true, features = ["net"] }
 
 # The tools that run on this machine only. `player` also builds for the browser,
-# where these are not needed. `play`'s `net` feature is the lockstep client of
-# A97, for `cargo play --connect`: two players, blue and red, over a SpacetimeDB
-# server. It is left off in the browser, where the SDK needs its `browser`
-# feature, which the engine has not built.
+# where these are not needed.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 sim.workspace = true
 ship.workspace = true
-play = { workspace = true, features = ["net"] }
 
 [lints]
 workspace = true
