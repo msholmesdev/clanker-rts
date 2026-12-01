@@ -505,6 +505,13 @@ impl Game for World {
         hud::draw(d, self, seat);
     }
 
+    /// The seat's cursor at the live mouse (the engine's A122), after
+    /// `draw_seat`: in a match the state has the pointer only after the input
+    /// delay, and a cursor drawn from it trails the hand.
+    fn draw_cursor(&self, seat: u32, pointer: Option<(i32, i32)>, d: &mut DrawList) {
+        hud::draw_cursor(d, self, (seat as usize).min(SEATS - 1), pointer);
+    }
+
     fn set_tuning(&mut self, tuning: Tuning) {
         self.tuning = tuning;
     }

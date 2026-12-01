@@ -201,13 +201,12 @@ pub fn button(world: &World, seat: usize, action: Action) -> Button {
 }
 
 /// Everything over the world as `seat` sees it: its panel and, on its screens,
-/// the title or the pause, then its pointer.
+/// the title or the pause. Its cursor is `draw_cursor`'s, at the live mouse.
 pub fn draw(d: &mut DrawList, world: &World, seat: usize) {
     let team = Team::of_seat(seat);
     match world.screen {
         Screen::Title => {
             draw_title(d, world, seat);
-            draw_pointer(d, world, seat);
         }
         Screen::Play | Screen::Paused => {
             draw_panel(d, world, seat);
@@ -221,14 +220,12 @@ pub fn draw(d: &mut DrawList, world: &World, seat: usize) {
                 centered(d, VIEW_H / 2.0 + 6.0, "Enter to ride on", TEXT);
             }
             crate::tooltips::draw(d, world, seat);
-            draw_pointer(d, world, seat);
         }
         Screen::Won | Screen::Lost => {
             draw_panel(d, world, seat);
             // `Won` is red's fort fallen.
             let won = (world.screen == Screen::Won) == (team == Team::Blue);
             draw_end(d, won, team);
-            draw_pointer(d, world, seat);
         }
     }
 }
@@ -533,17 +530,25 @@ fn taking(world: &World, squad: &Squad) -> bool {
     })
 }
 
-fn draw_pointer(d: &mut DrawList, world: &World, seat: usize) {
+/// `seat`'s cursor at `pointer`, the mouse as it is now (the engine's A122),
+/// not as it reached the state: in a match that is the input delay later, and
+/// a cursor drawn from the state trails the hand. Which cursor, attack or
+/// throw, is read from the state, as late as it is; where is not. On screen
+/// pixels, over everything.
+pub fn draw_cursor(d: &mut DrawList, world: &World, seat: usize, pointer: Option<(i32, i32)>) {
     let foe = Team::of_seat(seat).other();
-    let Some((x, y)) = world.controls[seat].pointer else { return };
+    let control = &world.controls[seat];
+    let Some((x, y)) = pointer else { return };
     let p = vec2(x as f32, y as f32);
+    d.camera(Vec2::ZERO);
     let over_enemy = world.screen == Screen::Play
-        && !world.controls[seat].selected.is_empty()
-        && world.controls[seat].pointer_world().is_some_and(|at| {
-            control::squad_at(&world.squads, at, foe).is_some()
-                || control::fort_at(&world.terrain, at, foe).is_some()
-        });
-    let aiming = world.screen == Screen::Play && world.controls[seat].aiming && view::in_view((x, y));
+        && !control.selected.is_empty()
+        && view::in_view((x, y))
+        && {
+            let at = view::to_world(control.camera, (x, y));
+            control::squad_at(&world.squads, at, foe).is_some() || control::fort_at(&world.terrain, at, foe).is_some()
+        };
+    let aiming = world.screen == Screen::Play && control.aiming && view::in_view((x, y));
     let sprite = if aiming {
         "cursor_throw"
     } else if over_enemy {

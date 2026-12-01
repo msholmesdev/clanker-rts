@@ -207,6 +207,48 @@ fn either_seat_pauses_and_resumes() {
     assert_eq!(world.screen, Screen::Play);
 }
 
+/// The cursors a list draws, by sprite and pixel.
+fn cursors(list: &DrawList) -> Vec<(&'static str, Vec2)> {
+    list.commands()
+        .iter()
+        .filter_map(|c| match c.op {
+            Op::Sprite { name, pos, .. } if name.starts_with("cursor") => Some((name, pos)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn each_seat_s_cursor_is_drawn_at_the_live_mouse_not_where_the_state_has_it() {
+    let mut world = common::world("skirmish");
+    let blue = common::ids(&world, Team::Blue)[0];
+    common::click_on(&mut world, blue, false);
+    // The state's pointer is at (5, 5); the mouse has moved on, as in a match
+    // whose input delay has not yet brought it in.
+    step2(&mut world, common::at((5, 5)), common::at((5, 5)));
+    for seat in 0..2u32 {
+        let mut list = DrawList::new();
+        world.draw_seat(seat, &mut list);
+        assert!(cursors(&list).is_empty(), "seat {seat}'s frame draws a cursor from the state");
+
+        let mut list = DrawList::new();
+        world.draw_cursor(seat, Some((200, 100)), &mut list);
+        assert_eq!(cursors(&list), vec![("cursor", vec2(200.0, 100.0))], "seat {seat}");
+
+        let mut list = DrawList::new();
+        world.draw_cursor(seat, None, &mut list);
+        assert!(cursors(&list).is_empty(), "seat {seat} draws a cursor off the window");
+    }
+
+    // Blue has a squad selected: the live mouse over a red one is an attack.
+    let red = world.squads.iter().find(|s| s.team == Team::Red).expect("skirmish has red").id;
+    let over = common::on_squad(&world, red);
+    assert!(view::in_view(over), "skirmish's red squad is in blue's view at {over:?}");
+    let mut list = DrawList::new();
+    world.draw_cursor(0, Some(over), &mut list);
+    assert_eq!(cursors(&list)[0].0, "cursor_attack", "over a foe at {over:?}");
+}
+
 #[test]
 fn a_match_of_two_tracks_passes_the_determinism_restore_and_per_step_checks() {
     let tuning = Tuning { start: "match".into(), ..Tuning::default() };
