@@ -1,0 +1,323 @@
+//! Field works: what squads build where they stand, not on a lot. A side pays
+//! for a work and marks its site (`place`); the squads chosen walk to it with
+//! `Order::Build` and build it while they stand by it, one step of its work
+//! a squad a step (`step`); done, it is made. A site no squad holds an order
+//! for any more is taken away and its cost paid back.
+//!
+//! - The barricade: a row of `barricade_pieces` pieces of cover across the
+//!   line from its builders to its site, in `Terrain.cover` with the map's
+//!   fences and barrels, cutting shots at anyone behind it and broken by
+//!   blasts. A broken piece of a barricade is taken away.
+//!
+//! Nothing a player places is solid: paths are found once an order and walked
+//! with no collision, so a solid work would strand squads.
+
+use engine::prelude::*;
+use serde::{Deserialize, Serialize};
+
+use crate::squads::{Kind, Order, Squad, Team};
+use crate::terrain::{Cover, CoverKind, Terrain};
+use crate::{Event, World};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorksTuning {
+    /// Pixels from its site a squad standing builds it.
+    pub reach: f32,
+    /// Pixels at least between a site or a work and another's site.
+    pub apart: f32,
+    /// What a barricade costs, its steps of work and its pieces.
+    pub barricade: u32,
+    pub barricade_steps: u32,
+    pub barricade_pieces: u32,
+}
+
+impl WorksTuning {
+    pub fn cost(&self, work: Work) -> u32 {
+        match work {
+            Work::Barricade => self.barricade,
+        }
+    }
+
+    /// Steps of work it takes one squad.
+    pub fn steps(&self, work: Work) -> u32 {
+        match work {
+            Work::Barricade => self.barricade_steps,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Work {
+    /// A row of cover.
+    Barricade,
+}
+
+impl Work {
+    pub const ALL: [Work; 1] = [Work::Barricade];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Work::Barricade => "barricade",
+        }
+    }
+
+    /// Its picture on the works' page of the panel.
+    pub fn icon(self) -> &'static str {
+        match self {
+            Work::Barricade => "icon_barricade",
+        }
+    }
+
+    /// Whether a squad of `kind` builds it: any squad on foot.
+    pub fn built_by(self, kind: Kind) -> bool {
+        !kind.wagon()
+    }
+}
+
+/// A work paid for and being built.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Site {
+    pub id: u32,
+    pub team: Team,
+    pub work: Work,
+    /// Its middle.
+    pub at: Vec2,
+    /// A barricade's way: true when its pieces run north and south, across a
+    /// line from the east or west; false when they run east and west.
+    pub across: bool,
+    /// Steps of work to go.
+    pub left: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Works {
+    /// In the order they were placed.
+    pub sites: Vec<Site>,
+}
+
+/// Pixels from a barricade's line to where its builders stand: the front men
+/// of a formation are within `cover.reach` of it.
+pub const STAND: f32 = 9.0;
+/// Pixels between a barricade's pieces, a piece's length.
+pub const PIECE: f32 = 8.0;
+
+/// The middles of a barricade's pieces about `at`, and their kind.
+pub fn pieces(at: Vec2, across: bool, n: u32) -> Vec<(Vec2, CoverKind)> {
+    let (way, kind) = if across { (vec2(0.0, 1.0), CoverKind::BarricadeV) } else { (vec2(1.0, 0.0), CoverKind::BarricadeH) };
+    (0..n).map(|i| (at + way * ((i as f32 - (n as f32 - 1.0) / 2.0) * PIECE), kind)).collect()
+}
+
+/// A barricade's way for builders coming from `from`: across the line from
+/// them, by the greater of its two axes.
+pub fn across_from(from: Vec2, at: Vec2) -> bool {
+    let d = at - from;
+    d.x.abs() >= d.y.abs()
+}
+
+/// Where a squad at `from` stands to build `site`: behind a barricade on its
+/// own side of it, beside any other work.
+pub fn stand(site: &Site, from: Vec2, terrain: &Terrain) -> Vec2 {
+    let spot = match site.work {
+        Work::Barricade => {
+            let normal = if site.across { vec2(1.0, 0.0) } else { vec2(0.0, 1.0) };
+            let side = if (from - site.at).dot(normal) < 0.0 { -1.0 } else { 1.0 };
+            site.at + normal * side * STAND
+        }
+    };
+    terrain.nearest_open(spot)
+}
+
+/// Why a side cannot place a work now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Blocked {
+    /// No squad that builds it is selected.
+    Builders,
+    /// Short of this much money.
+    Money(u32),
+    /// Its fort has fallen.
+    Fallen,
+}
+
+/// Whether `team` can place `work` with the squads `chosen`, wherever: the
+/// money, a builder among them, its fort standing.
+pub fn can_place(world: &World, team: Team, work: Work, chosen: &[u32]) -> Result<(), Blocked> {
+    let cost = world.tuning.works.cost(work);
+    let money = world.economy.money(team);
+    if !world.terrain.stands(team) {
+        Err(Blocked::Fallen)
+    } else if builders(&world.squads, team, work, chosen).next().is_none() {
+        Err(Blocked::Builders)
+    } else if money < cost {
+        Err(Blocked::Money(cost - money))
+    } else {
+        Ok(())
+    }
+}
+
+/// The squads of `chosen` that are `team`'s and build `work`.
+pub fn builders<'a>(squads: &'a [Squad], team: Team, work: Work, chosen: &'a [u32]) -> impl Iterator<Item = &'a Squad> {
+    squads.iter().filter(move |squad| squad.team == team && chosen.contains(&squad.id) && work.built_by(squad.kind))
+}
+
+/// Whether `work` fits at `at`, laid `across`: on open ground, every piece of
+/// it, and no nearer than `works.apart` to another site or barricade.
+pub fn fits(world: &World, work: Work, at: Vec2, across: bool) -> bool {
+    let wt = &world.tuning.works;
+    let spots: Vec<Vec2> = match work {
+        Work::Barricade => pieces(at, across, wt.barricade_pieces).into_iter().map(|(p, _)| p).collect(),
+    };
+    let open = spots.iter().all(|p| world.terrain.open(*p));
+    let clear = spots.iter().all(|p| {
+        world.works.sites.iter().all(|site| site.at.distance(*p) >= wt.apart)
+            && world.terrain.cover.iter().filter(|c| c.kind.barricade()).all(|c| c.pos.distance(*p) >= PIECE)
+    });
+    open && clear
+}
+
+/// The way a work placed at `at` by the squads `chosen` lies: across the line
+/// from the first of them.
+pub fn way(world: &World, team: Team, work: Work, at: Vec2, chosen: &[u32]) -> bool {
+    builders(&world.squads, team, work, chosen).next().is_none_or(|squad| across_from(squad.pos, at))
+}
+
+/// `team` pays for `work` at `at` and the squads of `chosen` that build it are
+/// sent to it, Shift (`queue`) after their orders. Whether it was placed.
+pub fn place(world: &mut World, team: Team, work: Work, at: Vec2, chosen: &[u32], queue: bool, events: &mut Vec<Event>) -> bool {
+    if can_place(world, team, work, chosen).is_err() {
+        return false;
+    }
+    let across = way(world, team, work, at, chosen);
+    if !fits(world, work, at, across) {
+        return false;
+    }
+    let wt = &world.tuning.works;
+    world.economy.money[team.index()] -= wt.cost(work);
+    let id = world.ids.next_id();
+    let left = wt.steps(work).max(1);
+    world.works.sites.push(Site { id, team, work, at, across, left });
+    let ids: Vec<u32> = builders(&world.squads, team, work, chosen).map(|squad| squad.id).collect();
+    for squad in world.squads.iter_mut().filter(|squad| ids.contains(&squad.id)) {
+        squad.order(Order::Build { site: id }, queue);
+    }
+    events.push(Event::WorkBegun { site: id, team, work });
+    true
+}
+
+/// Whether `squad` has the order to build `site` in hand.
+pub fn building(squad: &Squad, site: u32) -> bool {
+    matches!(squad.orders.first(), Some(Order::Build { site: id }) if *id == site)
+}
+
+/// A step of the works, after the squads walk: broken barricades go, each
+/// squad standing by the site it builds does a step of its work, a work done
+/// is made, and a site no squad holds an order for is taken away and paid
+/// back.
+pub fn step(world: &mut World, events: &mut Vec<Event>) {
+    let wt = world.tuning.works.clone();
+    world.terrain.cover.retain(|cover| !(cover.kind.barricade() && cover.broken()));
+    let mut done = Vec::new();
+    for site in &mut world.works.sites {
+        let at_work = world
+            .squads
+            .iter()
+            .filter(|squad| building(squad, site.id) && !squad.moving && squad.pos.distance(site.at) <= wt.reach)
+            .count() as u32;
+        site.left = site.left.saturating_sub(at_work);
+        if site.left == 0 {
+            done.push(site.clone());
+        }
+    }
+    for site in done {
+        world.works.sites.retain(|other| other.id != site.id);
+        drop_orders(&mut world.squads, site.id);
+        match site.work {
+            Work::Barricade => {
+                for (pos, kind) in pieces(site.at, site.across, wt.barricade_pieces) {
+                    let id = world.ids.next_id();
+                    world.terrain.cover.push(Cover { id, kind, pos, hp: world.tuning.cover.barricade_hp });
+                }
+            }
+        }
+        events.push(Event::WorkDone { site: site.id, team: site.team, work: site.work });
+    }
+    let squads = &world.squads;
+    let held = |id: u32| squads.iter().any(|squad| squad.orders.contains(&Order::Build { site: id }));
+    let (kept, left): (Vec<Site>, Vec<Site>) = std::mem::take(&mut world.works.sites).into_iter().partition(|site| held(site.id));
+    world.works.sites = kept;
+    for site in left {
+        world.economy.money[site.team.index()] += wt.cost(site.work);
+        events.push(Event::WorkLeft { site: site.id, team: site.team, work: site.work });
+    }
+}
+
+/// Every order to build `site` dropped, the path with it when it was the order
+/// in hand.
+fn drop_orders(squads: &mut [Squad], site: u32) {
+    for squad in squads.iter_mut() {
+        let first = building(squad, site);
+        squad.orders.retain(|order| *order != Order::Build { site });
+        if first {
+            squad.path.clear();
+            squad.path_goal = None;
+        }
+    }
+}
+
+/// The sites and works of a side whose fort fell: gone, with nothing back.
+pub fn rout(works: &mut Works, team: Team) {
+    works.sites.retain(|site| site.team != team);
+}
+
+const PEG: Color = Color::hex(0xb07a48);
+const LINE: Color = Color::hex(0xd8b060);
+const INK: Color = Color::hex(0x1a1c2c);
+const GOLD: Color = Color::hex(0xf2c23e);
+
+/// The sites, for every seat: pegs and a line where the work will stand, and
+/// a bar of the work done over them.
+pub fn draw_sites(d: &mut DrawList, works: &Works, tuning: &WorksTuning) {
+    for site in &works.sites {
+        let id = site.id;
+        let (lo, hi) = match site.work {
+            Work::Barricade => {
+                let half = tuning.barricade_pieces as f32 * PIECE / 2.0;
+                let way = if site.across { vec2(0.0, half) } else { vec2(half, 0.0) };
+                (site.at - way, site.at + way)
+            }
+        };
+        let (lo, hi) = (vec2(lo.x.floor(), lo.y.floor()), vec2(hi.x.floor(), hi.y.floor()));
+        // A dotted line between two pegs.
+        let n = (hi - lo).length().max(1.0) as i32;
+        for k in (0..=n).step_by(2) {
+            let p = lo + (hi - lo) * (k as f32 / n as f32);
+            d.rect(Rect::new(p.x.floor(), p.y.floor(), 1.0, 1.0), LINE).tag("site", id);
+        }
+        for p in [lo, hi] {
+            d.rect(Rect::new(p.x, p.y - 3.0, 1.0, 4.0), PEG).tag("site", id);
+        }
+        let done = 1.0 - site.left as f32 / tuning.steps(site.work).max(1) as f32;
+        let (x, y) = ((site.at.x - 8.0).floor(), (lo.y.min(hi.y) - 8.0).floor());
+        d.rect(Rect::new(x - 1.0, y - 1.0, 18.0, 3.0), INK).tag("site_bar", id);
+        d.rect(Rect::new(x, y, (16.0 * done).ceil().max(1.0), 1.0), GOLD).tag("site_bar", id);
+    }
+}
+
+/// Where a work being placed would go, at the pointer of `seat`: its pieces
+/// or its footprint, gold where it fits and red where it does not.
+pub fn draw_placing(d: &mut DrawList, world: &World, seat: usize) {
+    let control = &world.controls[seat];
+    let (Some(work), Some(at)) = (control.placing, control.pointer_world()) else { return };
+    let across = way(world, control.team, work, at, &control.selected);
+    let color = if fits(world, work, at, across) { Color::hex(0xfff0a0) } else { Color::hex(0xec6a5e) };
+    match work {
+        Work::Barricade => {
+            for (p, kind) in pieces(at, across, world.tuning.works.barricade_pieces) {
+                let (w, h) = kind.size();
+                let r = Rect::centered(vec2(p.x.floor(), p.y.floor()), w, h);
+                d.rect_outline(r, color).tag("hud", 4);
+            }
+        }
+    }
+}

@@ -11,6 +11,7 @@ use crate::hud::{self, Action, Button};
 use crate::improvements::{self, Improvement};
 use crate::squads::{self, Team};
 use crate::view::{SCREEN_W, VIEW_H};
+use crate::works::{self, Blocked, Work};
 use crate::{Screen, World};
 
 // Colors of the palette, none see-through, so the box keeps to it: ink,
@@ -102,6 +103,12 @@ pub fn of(world: &World, seat: usize, button: &Button) -> Tooltip {
         Action::Stop => order("Stop", "Drop every order; stay put.", button.enabled),
         Action::Throw => order("Throw TNT", "Then left-click the spot.", button.enabled),
         Action::Stance => order("Stance", "Hold: stay. Fight: chase. Flee.", button.enabled),
+        Action::Works => {
+            let lines = vec!["Squads build in the field:".to_string(), "barricades and more.".to_string()];
+            ("Works".to_string(), None, lines, None)
+        }
+        Action::Place { work } => place(world, seat, work),
+        Action::Site { .. } => (String::new(), None, Vec::new(), None),
     };
     Tooltip { rect: button.rect, title, cost, lines, status }
 }
@@ -251,6 +258,35 @@ fn improve(world: &World, seat: usize, improvement: Improvement) -> Parts {
         None => (format!("Click: buy, {} s to come", it.order_steps.div_ceil(60)), Tone::Ready),
     };
     (capital(improvement.name()), Some(cost), lines, Some(status))
+}
+
+/// What a work does, a line or two, from the tuning.
+fn work_does(world: &World, work: Work) -> Vec<String> {
+    let wt = &world.tuning.works;
+    let ct = &world.tuning.cover;
+    match work {
+        Work::Barricade => vec![
+            format!("{} pieces of cover: -{}%", wt.barricade_pieces, (ct.barricade * 100.0).round()),
+            "to shots at men behind it.".to_string(),
+            "Any squad on foot builds it.".to_string(),
+        ],
+    }
+}
+
+fn place(world: &World, seat: usize, work: Work) -> Parts {
+    let team = Team::of_seat(seat);
+    let cost = world.tuning.works.cost(work);
+    let selected = &world.controls[seat].selected;
+    let status = match works::can_place(world, team, work, selected) {
+        Err(Blocked::Fallen) => ("The fort has fallen".to_string(), Tone::Blocked),
+        Err(Blocked::Builders) => ("Select a squad on foot".to_string(), Tone::Blocked),
+        Err(Blocked::Money(short)) => (format!("Need ${short} more"), Tone::Blocked),
+        Ok(()) => {
+            let seconds = world.tuning.works.steps(work).div_ceil(60);
+            (format!("Click, then the spot: {seconds} s"), Tone::Ready)
+        }
+    };
+    (capital(work.name()), Some(cost), work_does(world, work), Some(status))
 }
 
 fn capital(name: &str) -> String {

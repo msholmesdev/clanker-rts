@@ -101,7 +101,9 @@
         "fence": 0.4,
         "barrel": 0.5,
         "fence_hp": 30.0,
-        "barrel_hp": 20.0
+        "barrel_hp": 20.0,
+        "barricade": 0.5,
+        "barricade_hp": 30.0
       },
       "economy": {
         "start_money": 200,
@@ -290,6 +292,14 @@
           "muster": 90.0,
           "wave": 400.0
         }
+      },
+      "mode": "duel",
+      "works": {
+        "reach": 16.0,
+        "apart": 12.0,
+        "barricade": 40,
+        "barricade_steps": 240,
+        "barricade_pieces": 4
       }
     }
   },

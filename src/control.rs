@@ -21,6 +21,12 @@
 //! The panel's Throw button aims a throw: the next left click in the view sends
 //! the selected dynamiters to throw at that spot, Shift to queue, and a right
 //! click puts the throw away.
+//!
+//! The WORKS button turns the recruit row to the works' page, and a work's
+//! button there places it as a throw is aimed: the next left click in the view
+//! is its site, which the selected squads that build it go to build, Shift to
+//! queue. A right click on a site of the side sends the selected squads to
+//! build it.
 
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -33,6 +39,7 @@ use crate::economy;
 use crate::terrain::{Claim, Terrain};
 use crate::tnt;
 use crate::view::{self, ViewTuning};
+use crate::works::{self, Work, Works};
 use crate::Event;
 
 /// A drag shorter than this on both axes is a click.
@@ -82,6 +89,12 @@ pub struct Control {
     /// The shop of the side's selected, standing by its fort, and no squad.
     #[serde(default)]
     pub shop: Option<buildings::Kind>,
+    /// Whether the panel's recruit row shows the works' page.
+    #[serde(default)]
+    pub works_page: bool,
+    /// The work being placed: the next left click in the view is its site.
+    #[serde(default)]
+    pub placing: Option<Work>,
 }
 
 impl Control {
@@ -101,6 +114,8 @@ impl Control {
             fort: false,
             claim: None,
             shop: None,
+            works_page: false,
+            placing: None,
         }
     }
 
@@ -217,6 +232,7 @@ pub fn step(
     control: &mut Control,
     squads: &mut [Squad],
     terrain: &Terrain,
+    works: &Works,
     buttons: &[Button],
     input: &Input,
     tick: u32,
@@ -244,6 +260,13 @@ pub fn step(
         {
             control.aiming = false;
             throw(control, squads, at, input.shift, tick, events);
+        } else if let Some(at) = world
+            && let Some(work) = control.placing.take()
+        {
+            // The world places it, with the money.
+            let (x, y) = (at.x.floor() as i32, at.y.floor() as i32);
+            action = Some(Action::Site { work, x, y, queue: input.shift });
+            control.marker = Some(Marker { pos: at, attack: false, until: tick + MARKER_FOR });
         } else if let Some(at) = world {
             control.drag = Some(at);
         } else if let Some(at) = view::minimap_to_world(p) {
@@ -272,14 +295,15 @@ pub fn step(
 
     // The right button: an order, in the view or on the minimap, or the throw
     // being aimed put away.
-    if pressed.mouse_right && control.aiming {
+    if pressed.mouse_right && (control.aiming || control.placing.is_some()) {
         control.aiming = false;
+        control.placing = None;
     } else if pressed.mouse_right
         && let Some(p) = pointer
     {
         let at = world.or_else(|| view::minimap_to_world(p));
         if let Some(at) = at {
-            order(control, squads, terrain, at, input.shift, tick, events);
+            order(control, squads, terrain, works, at, input.shift, tick, events);
         }
     }
 
@@ -368,12 +392,23 @@ fn select(control: &mut Control, squads: &[Squad], terrain: &Terrain, start: Vec
     }
 }
 
+/// The site of `team`'s under `p`: within a few pixels of its pegs' line.
+pub fn site_at(works: &Works, p: Vec2, team: Team) -> Option<u32> {
+    works.sites.iter().find(|site| site.team == team && site.at.distance(p) <= SITE_PICK).map(|site| site.id)
+}
+
+/// Pixels from a site's middle a right click finds it.
+const SITE_PICK: f32 = 12.0;
+
 /// The selected squads ordered to `at`: an attack on the enemy squad there, or
-/// on the enemy's fort or one of its buildings, or a move, spread round it.
+/// on the enemy's fort or one of its buildings, or for those that build it, to
+/// build a site of the side's there, or a move, spread round it.
+#[allow(clippy::too_many_arguments)]
 fn order(
     control: &mut Control,
     squads: &mut [Squad],
     terrain: &Terrain,
+    works: &Works,
     at: Vec2,
     queue: bool,
     tick: u32,
@@ -388,6 +423,21 @@ fn order(
     let fort = foe_fort_at(terrain, at, control.team);
     let building = building_at(terrain, at, control.team);
     let attack = enemy.is_some() || fort.is_some() || building.is_some();
+    // A site of the side's, built by those that build it; the rest move.
+    let site = if attack { None } else { site_at(works, at, control.team) };
+    let mut chosen = chosen;
+    if let Some(site) = site.and_then(|id| works.sites.iter().find(|s| s.id == id)) {
+        let (build, rest): (Vec<usize>, Vec<usize>) = chosen.iter().partition(|&&i| site.work.built_by(squads[i].kind));
+        for &i in &build {
+            squads[i].order(Order::Build { site: site.id }, queue);
+        }
+        chosen = rest;
+        if chosen.is_empty() {
+            control.marker = Some(Marker { pos: site.at, attack: false, until: tick + MARKER_FOR });
+            events.push(Event::Ordered { squads: build.len() as u32, attack: false });
+            return;
+        }
+    }
     match (enemy, fort, building) {
         (Some(target), _, _) => {
             for &i in &chosen {
@@ -439,6 +489,7 @@ pub fn can_throw(control: &Control, squads: &[Squad]) -> bool {
 /// aimed is put away.
 pub fn stop(control: &mut Control, squads: &mut [Squad]) {
     control.aiming = false;
+    control.placing = None;
     for squad in squads.iter_mut().filter(|squad| control.selected.contains(&squad.id)) {
         squad.stop();
     }
@@ -486,6 +537,11 @@ pub fn prune(control: &mut Control, squads: &[Squad]) {
     }
     if !can_throw(control, squads) {
         control.aiming = false;
+    }
+    if let Some(work) = control.placing
+        && works::builders(squads, team, work, &control.selected).next().is_none()
+    {
+        control.placing = None;
     }
 }
 

@@ -12,6 +12,7 @@ pub use crate::kinds::{Kind, KindTuning, SquadsTuning, Team};
 use crate::stances::{self, Idle, Seen, Stance};
 use crate::terrain::Terrain;
 use crate::wagons;
+use crate::works::{self, Works};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Man {
@@ -62,6 +63,9 @@ pub enum Order {
     /// Dynamiters only: walk into range of the spot and throw at it, `left`
     /// sticks more, one a man when it was given.
     Throw { at: Vec2, left: u32 },
+    /// Walk to the work's site, a barricade's on the squad's side of it, and
+    /// build it, not firing, until it is made (`works`).
+    Build { site: u32 },
 }
 
 /// What a squad fires at.
@@ -192,7 +196,7 @@ pub fn slot(i: usize, n: usize, spacing: f32, team: Team) -> Vec2 {
 
 /// Each squad's step: drop finished orders, walk the order in hand, and bring
 /// the men to their places, a wagon turning the way it rolls.
-pub fn step(squads: &mut [Squad], terrain: &Terrain, arms: &[SquadsTuning; crate::kinds::TEAMS]) {
+pub fn step(squads: &mut [Squad], terrain: &Terrain, works: &Works, arms: &[SquadsTuning; crate::kinds::TEAMS]) {
     let seen: Vec<Seen> = squads.iter().map(Seen::of).collect();
     for squad in squads.iter_mut() {
         let tuning = &arms[squad.team.index()];
@@ -292,6 +296,23 @@ pub fn step(squads: &mut [Squad], terrain: &Terrain, arms: &[SquadsTuning; crate
                         break None;
                     }
                     break Some(at);
+                }
+                Some(Order::Build { site: id }) => {
+                    let id = *id;
+                    let Some(site) = works.sites.iter().find(|site| site.id == id) else {
+                        squad.orders.remove(0);
+                        squad.path.clear();
+                        squad.path_goal = None;
+                        continue;
+                    };
+                    let to = works::stand(site, squad.pos, terrain);
+                    // There, or at the end of a path that led as near as it could.
+                    let there = squad.pos.distance(to) < 0.5
+                        || squad.path.is_empty() && squad.path_goal.is_some_and(|goal| goal.distance(to) <= 12.0);
+                    if there {
+                        break None;
+                    }
+                    break Some(to);
                 }
             }
         };

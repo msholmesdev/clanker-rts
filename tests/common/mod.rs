@@ -108,6 +108,19 @@ pub fn right_on(world: &mut World, id: u32, shift: bool) -> Vec<Event> {
     right_click(world, p, shift)
 }
 
+/// The squads `chosen` of `team` paid to build `work` at `at`, as a click on
+/// the works' page and then the spot would: whether it was placed.
+pub fn place(world: &mut World, team: rts::squads::Team, work: rts::works::Work, at: Vec2, chosen: &[u32]) -> bool {
+    rts::works::place(world, team, work, at, chosen, false, &mut Vec::new())
+}
+
+/// A left click on the middle of the panel button of seat 0 that does
+/// `action`.
+pub fn press(world: &mut World, action: rts::hud::Action) -> Vec<Event> {
+    let r = rts::hud::button(world, 0, action).rect;
+    click(world, (r.center().x as i32, r.center().y as i32), false)
+}
+
 /// A right click on a world point in the view.
 pub fn right_at(world: &mut World, p: Vec2, shift: bool) -> Vec<Event> {
     let s = screen(world, p);

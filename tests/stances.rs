@@ -207,12 +207,12 @@ fn the_stance_button_turns_the_selected_squads_and_shows_the_first_ones() {
 fn the_orders_buttons_stack_on_the_panel_without_touching() {
     let world = common::world("skirmish");
     let rects: Vec<Rect> =
-        [Action::Stop, Action::Throw, Action::Stance].iter().map(|a| hud::button(&world, 0, *a).rect).collect();
+        [Action::Stop, Action::Throw, Action::Stance, Action::Works].iter().map(|a| hud::button(&world, 0, *a).rect).collect();
     for pair in rects.windows(2) {
         assert!(pair[0].bottom() < pair[1].y, "{rects:?}");
     }
-    assert!(rects[2].bottom() <= 270.0 && rects[0].y > 230.0, "{rects:?}");
-    for action in [Action::Stop, Action::Throw, Action::Stance] {
+    assert!(rects[3].bottom() <= 270.0 && rects[0].y > 230.0, "{rects:?}");
+    for action in [Action::Stop, Action::Throw, Action::Stance, Action::Works] {
         let b = hud::button(&world, 0, action);
         for label in ["STANCE", "FIGHT", "FLEE", "HOLD", b.label.as_str()] {
             assert!(label.len() as f32 * 8.0 <= b.rect.w, "{label} is wider than its button");

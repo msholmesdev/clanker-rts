@@ -2,7 +2,7 @@
 # changes one for one run, and `cargo play` applies an edit when it is saved.
 
 # `title`, or a start of src/scenarios.rs: match, skirmish, cover, path, crowd, claim, siege,
-# dynamite, wagons, base, upgrades, shops.
+# dynamite, wagons, base, upgrades, shops, works.
 start = "title"
 # The kind of match, which the title's buttons change: duel (Twin Mesas, blue against red),
 # three (Three Forks, each alone), teams (Four Corners, blue and green against red and
@@ -98,6 +98,8 @@ fence = 0.4
 barrel = 0.5
 fence_hp = 30.0
 barrel_hp = 20.0
+barricade = 0.5     # a barricade's piece, which a squad builds ([works]): the share it cuts
+barricade_hp = 30.0
 
 [economy]
 start_money = 200
@@ -167,6 +169,13 @@ cover = 7.0         # a blast's damage to fences and barrels, times a man's
 fort = 5.0          # and to a fort
 wagon = 3.0         # and to a wagon
 crater_for = 1200   # steps a crater stays
+
+[works]             # what squads build in the field, by the WORKS page; nothing of it is solid
+reach = 16.0        # pixels from its site a squad standing builds it, a step of work a squad a step
+apart = 12.0        # pixels at least between a site and another's, or a barricade's piece
+barricade = 40      # what a barricade costs: a row of `barricade_pieces` cover across the builders' line
+barricade_steps = 240 # steps of one squad's work: 4 s
+barricade_pieces = 4
 
 [ai]                # the computer, in `match` and the game
 red = true          # whether it plays red, green and yellow, and blue too, for self-play

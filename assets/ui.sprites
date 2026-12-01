@@ -157,6 +157,20 @@ JJJJJJJJJJJJ
 .OO..OO..OO.
 .Oo..Oo..Oo.
 
+sprite icon_barricade
+origin 6 9
+shade topleft
+outline ramp k
+............
+............
+...aJa.aJa..
+..aJJhaJJh..
+..hhhhhhhh..
+.aJa.aJa.aJ.
+aJJhaJJhaJJh
+hhhhhhhhhhhh
+OoOoOoOoOoOo
+
 sprite icon_hotel
 origin 6 9
 shade topleft

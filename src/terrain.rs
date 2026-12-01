@@ -2,7 +2,8 @@
 //! the forts. Paths round the rocks, and the cover a man has from a shooter.
 //!
 //! Rocks are solid cells and never break. Fences and barrels are entities with
-//! hit points, which TNT breaks (`tnt`); they do not stop anyone walking.
+//! hit points, which TNT breaks (`tnt`); they do not stop anyone walking. A
+//! barricade's pieces, which a side builds (`works`), are cover as they are.
 
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -31,6 +32,29 @@ pub struct CoverTuning {
     /// The hit points of a fence and of a barrel.
     pub fence_hp: f32,
     pub barrel_hp: f32,
+    /// A barricade's piece: the share it cuts, and its hit points.
+    pub barricade: f32,
+    pub barricade_hp: f32,
+}
+
+impl CoverTuning {
+    /// The hit points of a whole piece of `kind`.
+    pub fn hp(&self, kind: CoverKind) -> f32 {
+        match kind {
+            CoverKind::FenceH | CoverKind::FenceV => self.fence_hp,
+            CoverKind::Barrel => self.barrel_hp,
+            CoverKind::BarricadeH | CoverKind::BarricadeV => self.barricade_hp,
+        }
+    }
+
+    /// The share of a shot's damage a piece of `kind` cuts.
+    pub fn cut(&self, kind: CoverKind) -> f32 {
+        match kind {
+            CoverKind::FenceH | CoverKind::FenceV => self.fence,
+            CoverKind::Barrel => self.barrel,
+            CoverKind::BarricadeH | CoverKind::BarricadeV => self.barricade,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,6 +63,10 @@ pub enum CoverKind {
     FenceH,
     FenceV,
     Barrel,
+    /// A piece of a barricade a side built (`works`), running east and west,
+    /// or north and south. Broken, it is taken away.
+    BarricadeH,
+    BarricadeV,
 }
 
 impl CoverKind {
@@ -47,7 +75,14 @@ impl CoverKind {
             CoverKind::FenceH => "fence_h",
             CoverKind::FenceV => "fence_v",
             CoverKind::Barrel => "barrel",
+            CoverKind::BarricadeH => "barricade_h",
+            CoverKind::BarricadeV => "barricade_v",
         }
+    }
+
+    /// Whether a side built it: a barricade's piece, not the map's.
+    pub fn barricade(self) -> bool {
+        matches!(self, CoverKind::BarricadeH | CoverKind::BarricadeV)
     }
 
     /// The box that stops a shot, about its middle.
@@ -56,6 +91,8 @@ impl CoverKind {
             CoverKind::FenceH => (8.0, 6.0),
             CoverKind::FenceV => (6.0, 8.0),
             CoverKind::Barrel => (6.0, 7.0),
+            CoverKind::BarricadeH => (8.0, 6.0),
+            CoverKind::BarricadeV => (6.0, 8.0),
         }
     }
 }
@@ -474,11 +511,7 @@ impl Terrain {
             }
             for cover in self.cover.iter().filter(|cover| !cover.broken()) {
                 if cover.rect().contains(p) {
-                    let cut = match cover.kind {
-                        CoverKind::FenceH | CoverKind::FenceV => tuning.fence,
-                        CoverKind::Barrel => tuning.barrel,
-                    };
-                    best = best.max(cut);
+                    best = best.max(tuning.cut(cover.kind));
                 }
             }
             s += 2.0;

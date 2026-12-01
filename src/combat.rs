@@ -89,6 +89,10 @@ pub fn choose_target(squad: &Squad, squads: &[Squad], terrain: &Terrain, range: 
     if squad.moving && !squad.kind.fires_moving() || squad.men.is_empty() {
         return None;
     }
+    // Builders put their guns down.
+    if matches!(squad.orders.first(), Some(Order::Build { .. })) {
+        return None;
+    }
     // A man of its side or an ally's by the spot.
     let ours = |p: Vec2| {
         squads.iter().filter(|other| !terrain.foes(other.team, squad.team)).any(|other| other.distance_to(p) < safe)

@@ -10,11 +10,13 @@ use crate::buildings::{self, Stage};
 use crate::improvements::{self, Improvement};
 use crate::squads::{Kind, Team};
 use crate::view::{self, mirror};
-use crate::{World, terrain};
+use crate::{World, terrain, works};
 
 /// Every start `build` knows.
-pub const NAMES: [&str; 12] =
-    ["match", "skirmish", "cover", "path", "crowd", "claim", "siege", "dynamite", "wagons", "base", "upgrades", "shops"];
+pub const NAMES: [&str; 13] = [
+    "match", "skirmish", "cover", "path", "crowd", "claim", "siege", "dynamite", "wagons", "base", "upgrades", "shops",
+    "works",
+];
 
 /// The id of the claim nearest `p`.
 pub fn claim_near(world: &World, p: Vec2) -> u32 {
@@ -227,6 +229,43 @@ pub fn build(world: &mut World, name: &str) {
             world.spawn(Team::Blue, Kind::Rifleman, gate + vec2(30.0, 0.0));
             world.spawn(Team::Red, Kind::Rifleman, world.terrain.fort(Team::Red).gate() + vec2(-30.0, 0.0));
             world.controls[0].camera = view::centered_on(world.terrain.fort(Team::Blue).pos + vec2(60.0, 0.0));
+        }
+        "works" => {
+            // The field works, in the open of the skirmish: blue's shops stand
+            // and it has $1000; its pistoleros, riflemen and dynamiters stand
+            // west of the middle, a barricade built in front of the riflemen
+            // and another's site half done. Red's riflemen stand 170 east,
+            // out of range.
+            let bt = world.tuning.buildings.clone();
+            for kind in buildings::Kind::FORT {
+                buildings::raise(&mut world.terrain, Team::Blue, kind, &bt);
+            }
+            world.economy.money[Team::Blue.index()] = 1000;
+            let at = vec2(568.0, 728.0);
+            world.spawn(Team::Blue, Kind::Pistolero, at + vec2(-40.0, -30.0));
+            world.spawn(Team::Blue, Kind::Rifleman, at + vec2(-50.0, 10.0));
+            world.spawn(Team::Blue, Kind::Dynamiter, at + vec2(-70.0, 40.0));
+            let wt = world.tuning.works.clone();
+            let pieces = works::pieces(at + vec2(-41.0, 10.0), true, wt.barricade_pieces);
+            for (pos, kind) in pieces {
+                let id = world.ids.next_id();
+                world.terrain.cover.push(terrain::Cover { id, kind, pos, hp: world.tuning.cover.barricade_hp });
+            }
+            let id = world.ids.next_id();
+            let site = works::Site {
+                id,
+                team: Team::Blue,
+                work: works::Work::Barricade,
+                at: at + vec2(-31.0, -30.0),
+                across: true,
+                left: wt.barricade_steps / 2,
+            };
+            world.works.sites.push(site);
+            if let Some(squad) = world.squads.iter_mut().find(|squad| squad.kind == Kind::Pistolero) {
+                squad.order(crate::squads::Order::Build { site: id }, false);
+            }
+            world.spawn(Team::Red, Kind::Rifleman, at + vec2(120.0, 10.0));
+            world.controls[0].camera = view::centered_on(at + vec2(20.0, 0.0));
         }
         other => panic!("no start `{other}`: the starts are title, {}", NAMES.join(", ")),
     }

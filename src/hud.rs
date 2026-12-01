@@ -7,7 +7,7 @@
 //! side has one fort, so there is nothing to select first. With the fort
 //! selected, the build buttons take the place of what is selected, with a
 //! claim of blue's, its upgrades, and with a shop of blue's, the upgrades it
-//! sells.
+//! sells. The WORKS button turns the recruit row to the works' page and back.
 
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,7 @@ use crate::modes::Mode;
 use crate::squads::{Kind, Order, Squad, Target, Team};
 use crate::stances::Stance;
 use crate::view::{self, MINIMAP, MINIMAP_SCALE, SCREEN_H, SCREEN_W, VIEW_H};
+use crate::works::{self, Work};
 use crate::{Screen, World};
 
 const INK: Color = Color::hex(0x1a1c2c);
@@ -50,6 +51,14 @@ pub enum Action {
     Upgrade { kind: buildings::Kind },
     /// Blue buys the upgrade at the selected shop, for its cost.
     Improve { improvement: Improvement },
+    /// Turns the recruit row to the works' page, or back.
+    Works,
+    /// Places a work, or puts it away: the next left click in the view is its
+    /// site.
+    Place { work: Work },
+    /// Not a button: the left click that placed a work, at a world pixel, Shift
+    /// held or not. The hand returns it for the world to pay for.
+    Site { work: Work, x: i32, y: i32, queue: bool },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -78,8 +87,12 @@ const RECRUIT_W: f32 = 30.0;
 const RECRUIT_STEP: f32 = 32.0;
 const ORDERS_X: f32 = 424.0;
 const ORDERS_W: f32 = 52.0;
-const ORDERS_STEP: f32 = 12.0;
-const ORDERS_H: f32 = 11.0;
+const ORDERS_STEP: f32 = 10.0;
+const ORDERS_H: f32 = 9.0;
+/// The top of the orders column, under the panel's edge: its four rows, a
+/// pixel apart, end on the panel's last row. Capitals of the 8x8 font leave
+/// its bottom row empty, so a label one under a button's top clears its edge.
+const ORDERS_Y: f32 = VIEW_H + 1.0;
 /// The left of the build buttons, where the selection is shown, and the step
 /// from one to the next; they are as wide as the recruit buttons.
 const BUILD_X: f32 = 76.0;
@@ -96,27 +109,43 @@ const BUILD_STEP: f32 = 32.0;
 /// left to hold the claim before it can take one, and a dash for those not on
 /// its lot while another is. With a shop of blue's selected, a button an
 /// upgrade it sells, with its cost, how far it has come, or OK once it has.
+/// On the works' page, the recruit row is a button a work, each with its cost,
+/// greyed when it cannot be placed now.
 pub fn buttons(world: &World, seat: usize) -> Vec<Button> {
     let team = Team::of_seat(seat);
     let money = world.economy.money(team);
-    let mut list: Vec<Button> = Kind::ALL
-        .iter()
+    let control = &world.controls[seat];
+    let recruit = |kind: Kind| {
+        let cost = buildings::recruit_cost(world, team, kind);
+        let missing = buildings::missing(&world.terrain, team, kind);
+        let label = match missing.as_slice() {
+            [] => cost.to_string(),
+            [one] => one.short().to_string(),
+            _ => "L+G".to_string(),
+        };
+        (label, Some(kind.icon(team)), Action::Recruit { kind }, missing.is_empty() && money >= cost)
+    };
+    let row: Vec<(String, Option<&'static str>, Action, bool)> = if control.works_page {
+        Work::ALL
+            .iter()
+            .map(|&work| {
+                let cost = world.tuning.works.cost(work);
+                let enabled = works::can_place(world, team, work, &control.selected).is_ok();
+                (cost.to_string(), Some(work.icon()), Action::Place { work }, enabled)
+            })
+            .collect()
+    } else {
+        Kind::ALL.iter().map(|&kind| recruit(kind)).collect()
+    };
+    let mut list: Vec<Button> = row
+        .into_iter()
         .enumerate()
-        .map(|(i, &kind)| {
-            let cost = buildings::recruit_cost(world, team, kind);
-            let missing = buildings::missing(&world.terrain, team, kind);
-            let label = match missing.as_slice() {
-                [] => cost.to_string(),
-                [one] => one.short().to_string(),
-                _ => "L+G".to_string(),
-            };
-            Button {
-                rect: Rect::new(RECRUIT_X + i as f32 * RECRUIT_STEP, VIEW_H + 4.0, RECRUIT_W, 32.0),
-                label,
-                icon: Some(kind.icon(team)),
-                action: Action::Recruit { kind },
-                enabled: missing.is_empty() && money >= cost,
-            }
+        .map(|(i, (label, icon, action, enabled))| Button {
+            rect: Rect::new(RECRUIT_X + i as f32 * RECRUIT_STEP, VIEW_H + 4.0, RECRUIT_W, 32.0),
+            label,
+            icon,
+            action,
+            enabled,
         })
         .collect();
     if world.controls[seat].fort {
@@ -181,10 +210,11 @@ pub fn buttons(world: &World, seat: usize) -> Vec<Button> {
         ("STOP", Action::Stop, !world.controls[seat].selected.is_empty()),
         ("THROW", Action::Throw, control::can_throw(&world.controls[seat], &world.squads)),
         (stance.map_or("STANCE", Stance::label), Action::Stance, stance.is_some()),
+        ("WORKS", Action::Works, true),
     ];
     for (i, (label, action, enabled)) in orders.into_iter().enumerate() {
         list.push(Button {
-            rect: Rect::new(ORDERS_X, VIEW_H + 3.0 + i as f32 * ORDERS_STEP, ORDERS_W, ORDERS_H),
+            rect: Rect::new(ORDERS_X, ORDERS_Y + i as f32 * ORDERS_STEP, ORDERS_W, ORDERS_H),
             label: label.into(),
             icon: None,
             action,
@@ -215,6 +245,10 @@ pub fn draw(d: &mut DrawList, world: &World, seat: usize) {
             if world.controls[seat].aiming {
                 d.rect(Rect::new(0.0, 0.0, SCREEN_W, 13.0), Color::rgba(26, 28, 44, 170)).tag("hud", 0);
                 centered(d, 3.0, "Left-click the spot to throw at; right-click: cancel", GOLD);
+            }
+            if let Some(work) = world.controls[seat].placing {
+                d.rect(Rect::new(0.0, 0.0, SCREEN_W, 13.0), Color::rgba(26, 28, 44, 170)).tag("hud", 0);
+                centered(d, 3.0, &format!("Left-click: build the {} there; right: cancel", work.name()), GOLD);
             }
             if world.screen == Screen::Paused {
                 d.rect(Rect::new(0.0, 0.0, SCREEN_W, VIEW_H), Color::rgba(26, 28, 44, 140)).tag("hud", 0);
@@ -302,8 +336,8 @@ fn centered(d: &mut DrawList, y: f32, text: &str, color: Color) {
 /// Each fits the title's two columns, `CONTROL_W` and the rest of the box.
 pub const CONTROLS: [(&str, &str); 10] = [
     ("Left click, drag", "select squads; Shift adds"),
-    ("Right click", "move; on the enemy: attack"),
-    ("Shift+right", "queue it after the last order"),
+    ("Right click", "go; on a foe: attack; Shift queues"),
+    ("WORKS, click", "squads build barricades and more"),
     ("Panel buttons", "recruit; click fort, shop or claim"),
     ("THROW, click", "dynamiters blast the spot"),
     ("STANCE", "idle squads hold, fight or flee"),
@@ -473,7 +507,13 @@ fn draw_panel(d: &mut DrawList, world: &World, seat: usize) {
     draw_money(d, world, seat);
     for button in buttons(world, seat) {
         let r = button.rect;
-        let held = button.action == Action::Throw && world.controls[seat].aiming;
+        let control = &world.controls[seat];
+        let held = match button.action {
+            Action::Throw => control.aiming,
+            Action::Works => control.works_page,
+            Action::Place { work } => control.placing == Some(work),
+            _ => false,
+        };
         let (face, label) = match (button.enabled, held) {
             (true, true) => (Color::hex(0xa26a16), Color::hex(0xfff0a0)),
             (true, false) => (Color::hex(0x7a4c2c), TEXT),
@@ -491,7 +531,7 @@ fn draw_panel(d: &mut DrawList, world: &World, seat: usize) {
                 d.text(vec2(x, r.y + 21.0), button.label.as_str(), label).tag("hud", 0);
             }
             None => {
-                d.text(vec2(x, r.y + 2.0), button.label.as_str(), label).tag("hud", 0);
+                d.text(vec2(x, r.y + 1.0), button.label.as_str(), label).tag("hud", 0);
             }
         }
     }
@@ -614,6 +654,7 @@ fn draw_selection(d: &mut DrawList, world: &World, seat: usize) {
             d.text(vec2(x, y + 11.0), men, DIM).tag("hud", 0);
             let throws = squad.kind.throws();
             let what = match (squad.orders.first(), squad.target) {
+                (Some(Order::Build { .. }), _) => "building",
                 (_, Some(Target::Fort { .. })) if throws => "blasting fort",
                 (_, Some(Target::Fort { .. })) => "firing at fort",
                 (_, Some(Target::Building { .. })) => "burning it",

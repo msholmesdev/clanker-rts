@@ -1,7 +1,8 @@
 # The ground's small things: the rail, what the map scatters on the sand, the
 # grass and the trails, each with its origin at its foot, where the map's point
-# stands, and the cover: fences and barrels, frame 1 broken. The mesas' cliff
-# face is in ground.sprites.
+# stands, and the cover: fences and barrels, frame 1 broken, and a barricade's
+# pieces of sandbags on planks, which a side builds. The mesas' cliff face is in
+# ground.sprites.
 
 sprite rail
 ........
@@ -127,6 +128,40 @@ GLggGG
 oO.oWW
 GL.gGG
 .WW.W.
+
+sprite barricade_h
+origin 4 4
+.aaJ.aaJ
+aJJhaJJh
+hhhhhhhh
+oOOoOOoW
+WWWWWWWW
+
+........
+....aJ..
+.a..hh..
+oO..oOoW
+WW.WWW.W
+
+sprite barricade_v
+origin 3 6
+.aaJ..
+aJJJh.
+haaJJ.
+hJJJhW
+.haJh.
+aJJJhW
+hhhhhW
+.WWWW.
+
+......
+......
+......
+.a....
+hJ.Jh.
+aJ..hW
+hh.hhW
+.W.WW.
 
 sprite sagebrush
 origin 4 5

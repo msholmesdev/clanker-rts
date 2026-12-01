@@ -31,6 +31,7 @@ pub mod tnt;
 pub mod tooltips;
 pub mod view;
 pub mod wagons;
+pub mod works;
 
 use ai::{Ai, AiTuning};
 use buildings::BuildingsTuning;
@@ -45,6 +46,7 @@ use terrain::{CoverTuning, Terrain};
 use tnt::TntTuning;
 use view::ViewTuning;
 use wagons::Wagons;
+use works::{Works, WorksTuning};
 
 /// The numbers a person tunes while watching, a table a system.
 /// `tuning.toml` is the only place the values live.
@@ -65,6 +67,7 @@ pub struct Tuning {
     pub buildings: BuildingsTuning,
     pub improvements: ImprovementsTuning,
     pub tnt: TntTuning,
+    pub works: WorksTuning,
     pub ai: AiTuning,
 }
 
@@ -128,6 +131,12 @@ pub enum Event {
     Improved { team: Team, improvement: improvements::Improvement },
     /// The side's fort fell: the match is over.
     FortDestroyed { team: Team },
+    /// A side paid for a work and marked its site.
+    WorkBegun { site: u32, team: Team, work: works::Work },
+    /// It was built.
+    WorkDone { site: u32, team: Team, work: works::Work },
+    /// No squad builds it any more: taken away, its cost paid back.
+    WorkLeft { site: u32, team: Team, work: works::Work },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,6 +183,9 @@ pub struct World {
     pub ai: Ai,
     /// Each seat's hand, by seat: blue's, then red's.
     pub controls: [Control; SEATS],
+    /// The works being built in the field.
+    #[serde(default)]
+    pub works: Works,
     /// The alliance that won (`Terrain::alliances`), once the match is over
     /// and one alone is left; `None` while it goes on, or when it ended with
     /// every person's fort fallen and the computer's sides still fighting.
@@ -195,6 +207,14 @@ impl World {
         }
         if control.aiming && !control.selected.iter().any(|id| self.squad(*id).is_some_and(|squad| squad.kind.throws())) {
             return Err(format!("seat {seat} aims a throw with no dynamiters selected"));
+        }
+        if let Some(work) = control.placing {
+            if control.aiming {
+                return Err(format!("seat {seat} aims a throw and places a {} at once", work.name()));
+            }
+            if works::builders(&self.squads, team, work, &control.selected).next().is_none() {
+                return Err(format!("seat {seat} places a {} with none selected to build it", work.name()));
+            }
         }
         let chosen = [control.fort, control.claim.is_some(), control.shop.is_some(), !control.selected.is_empty()];
         if chosen.iter().filter(|chosen| **chosen).count() > 1 {
@@ -311,6 +331,7 @@ impl World {
         for team in out {
             self.squads.retain(|squad| squad.team != team);
             self.economy.training.retain(|training| training.team != team);
+            works::rout(&mut self.works, team);
             for claim in &mut self.terrain.claims {
                 if claim.owner == Some(team) {
                     claim.owner = None;
@@ -335,7 +356,25 @@ impl World {
         let team = Team::of_seat(seat);
         match action {
             Action::Stop => control::stop(&mut self.controls[seat], &mut self.squads),
-            Action::Throw => self.controls[seat].aiming = !self.controls[seat].aiming,
+            Action::Throw => {
+                let control = &mut self.controls[seat];
+                control.aiming = !control.aiming;
+                control.placing = None;
+            }
+            Action::Works => {
+                let control = &mut self.controls[seat];
+                control.works_page = !control.works_page;
+                control.placing = None;
+            }
+            Action::Place { work } => {
+                let control = &mut self.controls[seat];
+                control.placing = if control.placing == Some(work) { None } else { Some(work) };
+                control.aiming = false;
+            }
+            Action::Site { work, x, y, queue } => {
+                let chosen = self.controls[seat].selected.clone();
+                works::place(self, team, work, vec2(x as f32, y as f32), &chosen, queue, events);
+            }
             Action::Stance => control::turn_stance(&self.controls[seat], &mut self.squads),
             Action::Recruit { kind } => {
                 economy::recruit_at(self, team, kind, self.controls[seat].claim, events);
@@ -450,6 +489,7 @@ impl Game for World {
             economy,
             ai: Ai::default(),
             controls: [Control::new(Team::Blue, Vec2::ZERO), Control::new(Team::Red, Vec2::ZERO)],
+            works: Works::default(),
             winner: None,
         };
         match start.as_str() {
@@ -546,6 +586,7 @@ impl Game for World {
                         &mut self.controls[seat],
                         &mut self.squads,
                         &self.terrain,
+                        &self.works,
                         &buttons[seat],
                         input,
                         self.tick,
@@ -561,7 +602,8 @@ impl Game for World {
                 ai::step(self, events);
                 let news = events.len();
                 let arms = improvements::all_arms(&self.terrain, &self.tuning);
-                squads::step(&mut self.squads, &self.terrain, &arms);
+                squads::step(&mut self.squads, &self.terrain, &self.works, &arms);
+                works::step(self, events);
                 combat::step(
                     &mut self.squads,
                     &mut self.terrain,
@@ -620,6 +662,7 @@ impl Game for World {
         d.camera(control.camera);
         self.terrain.draw(d, self.tick, self.tuning.forts.hp, &self.tuning.buildings);
         economy::draw_claims(d, &self.terrain, &self.tuning, self.tick);
+        works::draw_sites(d, &self.works, &self.tuning.works);
         tnt::draw_craters(d, &self.combat.tnt, self.clock);
         combat::draw_fallen(d, &self.combat);
         wagons::draw_dust(d, &self.wagons, self.clock);
@@ -629,6 +672,7 @@ impl Game for World {
         combat::draw_tracers(d, &self.combat);
         tnt::draw(d, &self.combat.tnt, self.clock);
         control::draw_world(d, control, self.tick, self.tuning.tnt.radius);
+        works::draw_placing(d, self, seat);
         d.camera(Vec2::ZERO);
         hud::draw(d, self, seat);
     }
@@ -687,12 +731,27 @@ impl Game for World {
             }
         }
         for cover in &self.terrain.cover {
-            let full = match cover.kind {
-                terrain::CoverKind::Barrel => self.tuning.cover.barrel_hp,
-                _ => self.tuning.cover.fence_hp,
-            };
+            let full = self.tuning.cover.hp(cover.kind);
             if !(0.0..=full).contains(&cover.hp) {
                 return Err(format!("cover {} has {} hit points, out of [0, {full}]", cover.id, cover.hp));
+            }
+        }
+        let wt = &self.tuning.works;
+        for site in &self.works.sites {
+            if site.left == 0 || site.left > wt.steps(site.work).max(1) {
+                return Err(format!("site {} has {} steps of work left, of {}", site.id, site.left, wt.steps(site.work)));
+            }
+            if !self.terrain.stands(site.team) {
+                return Err(format!("site {} is {:?}'s, whose fort has fallen", site.id, site.team));
+            }
+        }
+        for squad in &self.squads {
+            for order in &squad.orders {
+                if let Order::Build { site } = order
+                    && !self.works.sites.iter().any(|s| s.id == *site && s.team == squad.team && s.work.built_by(squad.kind))
+                {
+                    return Err(format!("squad {} has an order to build site {site}, no site of its side it builds", squad.id));
+                }
             }
         }
         // Timed by the clock of play.
@@ -850,6 +909,7 @@ impl Game for World {
             Event::Bought { team, .. } if *team == me => Some("till"),
             Event::LevelChosen { .. } if seat == 0 => Some("till"),
             Event::Improved { team, .. } if *team == me => Some("delivered"),
+            Event::WorkBegun { team, .. } | Event::WorkDone { team, .. } if *team == me => Some("hammer"),
             Event::FortDestroyed { team } if *team == me => Some("loss"),
             Event::FortDestroyed { .. } => Some("win"),
             _ => None,
