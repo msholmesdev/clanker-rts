@@ -270,6 +270,11 @@ fn work_does(world: &World, work: Work) -> Vec<String> {
             "to shots at men behind it.".to_string(),
             "Any squad on foot builds it.".to_string(),
         ],
+        Work::Charge => vec![
+            "Buried TNT, hidden from the foe:".to_string(),
+            format!("blows when he comes within {}.", wt.charge_trigger),
+            format!("Dynamiters dig it; {} at most.", wt.charges_most),
+        ],
     }
 }
 
@@ -279,7 +284,10 @@ fn place(world: &World, seat: usize, work: Work) -> Parts {
     let selected = &world.controls[seat].selected;
     let status = match works::can_place(world, team, work, selected) {
         Err(Blocked::Fallen) => ("The fort has fallen".to_string(), Tone::Blocked),
+        Err(Blocked::Builders) if work == Work::Charge => ("Select dynamiters".to_string(), Tone::Blocked),
         Err(Blocked::Builders) => ("Select a squad on foot".to_string(), Tone::Blocked),
+        Err(Blocked::Needs(need)) => (format!("Needs the {}", need.name()), Tone::Blocked),
+        Err(Blocked::Most) => (format!("{} buried already", world.tuning.works.charges_most), Tone::Blocked),
         Err(Blocked::Money(short)) => (format!("Need ${short} more"), Tone::Blocked),
         Ok(()) => {
             let seconds = world.tuning.works.steps(work).div_ceil(60);

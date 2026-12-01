@@ -213,6 +213,24 @@ fn either_seat_pauses_and_resumes() {
     assert_eq!(world.screen, Screen::Play);
 }
 
+#[test]
+fn a_charge_is_drawn_for_its_own_side_and_never_for_its_foe() {
+    let mut world = common::world("skirmish");
+    let at = world.squads[0].pos + vec2(0.0, 30.0);
+    let id = world.ids.next_id();
+    world.works.charges.push(rts::works::Charge { id, team: Team::Blue, pos: at });
+    for seat in 0..2usize {
+        world.controls[seat].camera = view::centered_on(at);
+    }
+    let charges = |seat: u32| {
+        let mut list = DrawList::new();
+        world.draw_seat(seat, &mut list);
+        list.commands().iter().filter(|c| c.tag.as_ref().is_some_and(|t| t.kind == "charge")).count()
+    };
+    assert_eq!(charges(0), 1, "blue sees its own charge");
+    assert_eq!(charges(1), 0, "red sees no charge of blue's, though it is in the state");
+}
+
 /// The cursors a list draws, by sprite and pixel.
 fn cursors(list: &DrawList) -> Vec<(&'static str, Vec2)> {
     list.commands()

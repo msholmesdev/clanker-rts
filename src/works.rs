@@ -8,6 +8,11 @@
 //!   line from its builders to its site, in `Terrain.cover` with the map's
 //!   fences and barrels, cutting shots at anyone behind it and broken by
 //!   blasts. A broken piece of a barricade is taken away.
+//! - The buried powder charge, dug by dynamiters with the powder house
+//!   standing, at most `charges_most` a side: hidden from the side's foes, it
+//!   is lit when a foe's man or wagon comes within `charge_trigger` of it, or
+//!   a blast reaches it, and blows `charge_fuse` steps on, hurting all in its
+//!   radius as any stick does.
 //!
 //! Nothing a player places is solid: paths are found once an order and walked
 //! with no collision, so a solid work would strand squads.
@@ -15,8 +20,10 @@
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::buildings::{self, NO_SQUAD};
 use crate::squads::{Kind, Order, Squad, Team};
 use crate::terrain::{Cover, CoverKind, Terrain};
+use crate::tnt::{self, Stick};
 use crate::{Event, World};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -30,12 +37,22 @@ pub struct WorksTuning {
     pub barricade: u32,
     pub barricade_steps: u32,
     pub barricade_pieces: u32,
+    /// What a buried charge costs and its steps of work; the damage at the
+    /// middle of its blast, the pixels from it a foe lights it, the steps from
+    /// then to its blast, and the most a side has, buried and being dug.
+    pub charge: u32,
+    pub charge_steps: u32,
+    pub charge_damage: f32,
+    pub charge_trigger: f32,
+    pub charge_fuse: u32,
+    pub charges_most: u32,
 }
 
 impl WorksTuning {
     pub fn cost(&self, work: Work) -> u32 {
         match work {
             Work::Barricade => self.barricade,
+            Work::Charge => self.charge,
         }
     }
 
@@ -43,6 +60,7 @@ impl WorksTuning {
     pub fn steps(&self, work: Work) -> u32 {
         match work {
             Work::Barricade => self.barricade_steps,
+            Work::Charge => self.charge_steps,
         }
     }
 }
@@ -52,14 +70,17 @@ impl WorksTuning {
 pub enum Work {
     /// A row of cover.
     Barricade,
+    /// Powder buried, hidden from the foe, lit by him.
+    Charge,
 }
 
 impl Work {
-    pub const ALL: [Work; 1] = [Work::Barricade];
+    pub const ALL: [Work; 2] = [Work::Barricade, Work::Charge];
 
     pub fn name(self) -> &'static str {
         match self {
             Work::Barricade => "barricade",
+            Work::Charge => "charge",
         }
     }
 
@@ -67,12 +88,25 @@ impl Work {
     pub fn icon(self) -> &'static str {
         match self {
             Work::Barricade => "icon_barricade",
+            Work::Charge => "icon_charge",
         }
     }
 
-    /// Whether a squad of `kind` builds it: any squad on foot.
+    /// Whether a squad of `kind` builds it: any squad on foot, a charge
+    /// dynamiters.
     pub fn built_by(self, kind: Kind) -> bool {
-        !kind.wagon()
+        match self {
+            Work::Charge => kind.throws(),
+            _ => !kind.wagon(),
+        }
+    }
+
+    /// The building a side needs standing to place it.
+    pub fn needs(self) -> Option<buildings::Kind> {
+        match self {
+            Work::Barricade => None,
+            Work::Charge => Some(buildings::Kind::PowderHouse),
+        }
     }
 }
 
@@ -91,10 +125,29 @@ pub struct Site {
     pub left: u32,
 }
 
+/// A charge buried, waiting for a foe.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Charge {
+    pub id: u32,
+    pub team: Team,
+    pub pos: Vec2,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Works {
     /// In the order they were placed.
     pub sites: Vec<Site>,
+    /// The charges buried, in the order they were made.
+    #[serde(default)]
+    pub charges: Vec<Charge>,
+}
+
+impl Works {
+    /// `team`'s charges, buried and being dug.
+    pub fn charges_of(&self, team: Team) -> usize {
+        let dug = self.sites.iter().filter(|site| site.team == team && site.work == Work::Charge).count();
+        dug + self.charges.iter().filter(|charge| charge.team == team).count()
+    }
 }
 
 /// Pixels from a barricade's line to where its builders stand: the front men
@@ -125,6 +178,8 @@ pub fn stand(site: &Site, from: Vec2, terrain: &Terrain) -> Vec2 {
             let side = if (from - site.at).dot(normal) < 0.0 { -1.0 } else { 1.0 };
             site.at + normal * side * STAND
         }
+        // Beside it, the way it came.
+        Work::Charge => site.at + (from - site.at).normalized() * 6.0,
     };
     terrain.nearest_open(spot)
 }
@@ -138,6 +193,10 @@ pub enum Blocked {
     Money(u32),
     /// Its fort has fallen.
     Fallen,
+    /// It needs this building standing.
+    Needs(buildings::Kind),
+    /// The side has as many as it may.
+    Most,
 }
 
 /// Whether `team` can place `work` with the squads `chosen`, wherever: the
@@ -145,8 +204,13 @@ pub enum Blocked {
 pub fn can_place(world: &World, team: Team, work: Work, chosen: &[u32]) -> Result<(), Blocked> {
     let cost = world.tuning.works.cost(work);
     let money = world.economy.money(team);
+    let lacks = work.needs().filter(|need| !buildings::standing(&world.terrain, team, *need));
     if !world.terrain.stands(team) {
         Err(Blocked::Fallen)
+    } else if let Some(need) = lacks {
+        Err(Blocked::Needs(need))
+    } else if work == Work::Charge && world.works.charges_of(team) >= world.tuning.works.charges_most as usize {
+        Err(Blocked::Most)
     } else if builders(&world.squads, team, work, chosen).next().is_none() {
         Err(Blocked::Builders)
     } else if money < cost {
@@ -162,15 +226,17 @@ pub fn builders<'a>(squads: &'a [Squad], team: Team, work: Work, chosen: &'a [u3
 }
 
 /// Whether `work` fits at `at`, laid `across`: on open ground, every piece of
-/// it, and no nearer than `works.apart` to another site or barricade.
+/// it, and no nearer than `works.apart` to another site, barricade or charge.
 pub fn fits(world: &World, work: Work, at: Vec2, across: bool) -> bool {
     let wt = &world.tuning.works;
     let spots: Vec<Vec2> = match work {
         Work::Barricade => pieces(at, across, wt.barricade_pieces).into_iter().map(|(p, _)| p).collect(),
+        Work::Charge => vec![at],
     };
     let open = spots.iter().all(|p| world.terrain.open(*p));
     let clear = spots.iter().all(|p| {
         world.works.sites.iter().all(|site| site.at.distance(*p) >= wt.apart)
+            && world.works.charges.iter().all(|charge| charge.pos.distance(*p) >= wt.apart)
             && world.terrain.cover.iter().filter(|c| c.kind.barricade()).all(|c| c.pos.distance(*p) >= PIECE)
     });
     open && clear
@@ -239,8 +305,22 @@ pub fn step(world: &mut World, events: &mut Vec<Event>) {
                     world.terrain.cover.push(Cover { id, kind, pos, hp: world.tuning.cover.barricade_hp });
                 }
             }
+            Work::Charge => world.works.charges.push(Charge { id: site.id, team: site.team, pos: site.at }),
         }
         events.push(Event::WorkDone { site: site.id, team: site.team, work: site.work });
+    }
+    // A charge with a foe's man or wagon over it is lit.
+    let terrain = &world.terrain;
+    let (sprung, buried): (Vec<Charge>, Vec<Charge>) =
+        std::mem::take(&mut world.works.charges).into_iter().partition(|charge| {
+            world.squads.iter().filter(|squad| terrain.foes(squad.team, charge.team)).any(|squad| {
+                squad.men.iter().any(|man| man.pos.distance(charge.pos) - squad.kind.reach() <= wt.charge_trigger)
+            })
+        });
+    world.works.charges = buried;
+    for charge in sprung {
+        light(&mut world.combat.tnt, &charge, world.clock, &wt);
+        events.push(Event::ChargeSprung { charge: charge.id, team: charge.team });
     }
     let squads = &world.squads;
     let held = |id: u32| squads.iter().any(|squad| squad.orders.contains(&Order::Build { site: id }));
@@ -249,6 +329,46 @@ pub fn step(world: &mut World, events: &mut Vec<Event>) {
     for site in left {
         world.economy.money[site.team.index()] += wt.cost(site.work);
         events.push(Event::WorkLeft { site: site.id, team: site.team, work: site.work });
+    }
+}
+
+/// A charge lit where it lies, blowing `charge_fuse` steps on, as a burning
+/// powder house's sticks do.
+fn light(tnt: &mut tnt::Tnt, charge: &Charge, clock: u32, wt: &WorksTuning) {
+    tnt.sticks.push(Stick {
+        team: charge.team,
+        squad: NO_SQUAD,
+        from: charge.pos,
+        to: charge.pos,
+        damage: wt.charge_damage,
+        thrown: clock,
+        lands: clock,
+        blows: clock + wt.charge_fuse.max(1),
+        peak: 0.0,
+    });
+}
+
+/// The charges the blasts of this step (`events`) reached are lit.
+pub fn chain(world: &mut World, events: &mut Vec<Event>, from: usize) {
+    let radius = world.tuning.tnt.radius;
+    let blasts: Vec<Vec2> = events[from..]
+        .iter()
+        .filter_map(|event| match event {
+            Event::Blast { x, y, .. } => Some(vec2(*x as f32, *y as f32)),
+            _ => None,
+        })
+        .collect();
+    if blasts.is_empty() {
+        return;
+    }
+    let (sprung, buried): (Vec<Charge>, Vec<Charge>) = std::mem::take(&mut world.works.charges)
+        .into_iter()
+        .partition(|charge| blasts.iter().any(|at| at.distance(charge.pos) <= radius));
+    world.works.charges = buried;
+    let wt = world.tuning.works.clone();
+    for charge in sprung {
+        light(&mut world.combat.tnt, &charge, world.clock, &wt);
+        events.push(Event::ChargeSprung { charge: charge.id, team: charge.team });
     }
 }
 
@@ -268,6 +388,15 @@ fn drop_orders(squads: &mut [Squad], site: u32) {
 /// The sites and works of a side whose fort fell: gone, with nothing back.
 pub fn rout(works: &mut Works, team: Team) {
     works.sites.retain(|site| site.team != team);
+    works.charges.retain(|charge| charge.team != team);
+}
+
+/// The charges `seat`'s side may see: its own and its allies', never its
+/// foes'. Both seats have every charge in the state, as lockstep needs.
+pub fn draw_charges(d: &mut DrawList, works: &Works, terrain: &Terrain, team: Team) {
+    for charge in works.charges.iter().filter(|charge| !terrain.foes(charge.team, team)) {
+        d.sprite("charge", charge.pos).tag("charge", charge.id);
+    }
 }
 
 const PEG: Color = Color::hex(0xb07a48);
@@ -286,6 +415,7 @@ pub fn draw_sites(d: &mut DrawList, works: &Works, tuning: &WorksTuning) {
                 let way = if site.across { vec2(0.0, half) } else { vec2(half, 0.0) };
                 (site.at - way, site.at + way)
             }
+            Work::Charge => (site.at - vec2(3.0, 0.0), site.at + vec2(3.0, 0.0)),
         };
         let (lo, hi) = (vec2(lo.x.floor(), lo.y.floor()), vec2(hi.x.floor(), hi.y.floor()));
         // A dotted line between two pegs.
@@ -318,6 +448,11 @@ pub fn draw_placing(d: &mut DrawList, world: &World, seat: usize) {
                 let r = Rect::centered(vec2(p.x.floor(), p.y.floor()), w, h);
                 d.rect_outline(r, color).tag("hud", 4);
             }
+        }
+        // The spot, and the reach of its blast.
+        Work::Charge => {
+            d.rect(Rect::new(at.x.floor() - 1.0, at.y.floor(), 3.0, 1.0), color).tag("hud", 4);
+            tnt::draw_reach(d, at, world.tuning.tnt.radius, world.tick);
         }
     }
 }

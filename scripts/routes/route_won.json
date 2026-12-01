@@ -299,7 +299,13 @@
         "apart": 12.0,
         "barricade": 40,
         "barricade_steps": 240,
-        "barricade_pieces": 4
+        "barricade_pieces": 4,
+        "charge": 60,
+        "charge_steps": 300,
+        "charge_damage": 9.0,
+        "charge_trigger": 12.0,
+        "charge_fuse": 20,
+        "charges_most": 4
       }
     }
   },

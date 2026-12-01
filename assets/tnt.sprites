@@ -6,6 +6,15 @@ outline k
 tttt
 tttt
 
+# A buried charge, seen by its side alone: turned earth and the fuse's end.
+
+sprite charge
+origin 3 2
+...k...
+.hJhJ..
+JhJhJh.
+.JhJh..
+
 sprite crater
 origin 7 4
 ....RRRRRR....

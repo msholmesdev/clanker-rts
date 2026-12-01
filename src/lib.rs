@@ -137,6 +137,8 @@ pub enum Event {
     WorkDone { site: u32, team: Team, work: works::Work },
     /// No squad builds it any more: taken away, its cost paid back.
     WorkLeft { site: u32, team: Team, work: works::Work },
+    /// A buried charge of the side was lit, by a foe over it or a blast.
+    ChargeSprung { charge: u32, team: Team },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -613,6 +615,7 @@ impl Game for World {
                     &mut self.combat,
                     events,
                 );
+                works::chain(self, events, news);
                 buildings::step(&mut self.terrain, &mut self.combat.tnt, &self.tuning, self.clock, events);
                 improvements::step(&mut self.terrain, events);
                 wagons::step(&mut self.wagons, &self.squads, self.clock);
@@ -663,6 +666,7 @@ impl Game for World {
         self.terrain.draw(d, self.tick, self.tuning.forts.hp, &self.tuning.buildings);
         economy::draw_claims(d, &self.terrain, &self.tuning, self.tick);
         works::draw_sites(d, &self.works, &self.tuning.works);
+        works::draw_charges(d, &self.works, &self.terrain, control.team);
         tnt::draw_craters(d, &self.combat.tnt, self.clock);
         combat::draw_fallen(d, &self.combat);
         wagons::draw_dust(d, &self.wagons, self.clock);
@@ -744,6 +748,15 @@ impl Game for World {
             if !self.terrain.stands(site.team) {
                 return Err(format!("site {} is {:?}'s, whose fort has fallen", site.id, site.team));
             }
+        }
+        for team in Team::ALL {
+            let n = self.works.charges_of(team);
+            if n > wt.charges_most as usize {
+                return Err(format!("{team:?} has {n} charges, more than {}", wt.charges_most));
+            }
+        }
+        if let Some(charge) = self.works.charges.iter().find(|charge| !self.terrain.stands(charge.team)) {
+            return Err(format!("charge {} is {:?}'s, whose fort has fallen", charge.id, charge.team));
         }
         for squad in &self.squads {
             for order in &squad.orders {

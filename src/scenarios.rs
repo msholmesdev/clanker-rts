@@ -233,9 +233,9 @@ pub fn build(world: &mut World, name: &str) {
         "works" => {
             // The field works, in the open of the skirmish: blue's shops stand
             // and it has $1000; its pistoleros, riflemen and dynamiters stand
-            // west of the middle, a barricade built in front of the riflemen
-            // and another's site half done. Red's riflemen stand 170 east,
-            // out of range.
+            // west of the middle, a barricade built in front of the riflemen,
+            // another's site half done and a charge buried east of them. Red's
+            // riflemen stand 170 east, out of range.
             let bt = world.tuning.buildings.clone();
             for kind in buildings::Kind::FORT {
                 buildings::raise(&mut world.terrain, Team::Blue, kind, &bt);
@@ -264,6 +264,9 @@ pub fn build(world: &mut World, name: &str) {
             if let Some(squad) = world.squads.iter_mut().find(|squad| squad.kind == Kind::Pistolero) {
                 squad.order(crate::squads::Order::Build { site: id }, false);
             }
+            // A charge buried between them, which red does not see.
+            let id = world.ids.next_id();
+            world.works.charges.push(works::Charge { id, team: Team::Blue, pos: at + vec2(30.0, 10.0) });
             world.spawn(Team::Red, Kind::Rifleman, at + vec2(120.0, 10.0));
             world.controls[0].camera = view::centered_on(at + vec2(20.0, 0.0));
         }

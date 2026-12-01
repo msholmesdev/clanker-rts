@@ -131,7 +131,9 @@ pub fn buttons(world: &World, seat: usize) -> Vec<Button> {
             .map(|&work| {
                 let cost = world.tuning.works.cost(work);
                 let enabled = works::can_place(world, team, work, &control.selected).is_ok();
-                (cost.to_string(), Some(work.icon()), Action::Place { work }, enabled)
+                let lacks = work.needs().filter(|need| !buildings::standing(&world.terrain, team, *need));
+                let label = lacks.map_or_else(|| cost.to_string(), |need| need.short().to_string());
+                (label, Some(work.icon()), Action::Place { work }, enabled)
             })
             .collect()
     } else {

@@ -176,6 +176,12 @@ apart = 12.0        # pixels at least between a site and another's, or a barrica
 barricade = 40      # what a barricade costs: a row of `barricade_pieces` cover across the builders' line
 barricade_steps = 240 # steps of one squad's work: 4 s
 barricade_pieces = 4
+charge = 60         # a buried charge, dug by dynamiters with the powder house, hidden from the foe
+charge_steps = 300  # steps of one squad's work: 5 s
+charge_damage = 9.0 # at the middle of its blast, as a stick's ([tnt])
+charge_trigger = 12.0 # pixels from it a foe's man or wagon lights it
+charge_fuse = 20    # steps from lit to its blast
+charges_most = 4    # a side's at most, buried and being dug
 
 [ai]                # the computer, in `match` and the game
 red = true          # whether it plays red, green and yellow, and blue too, for self-play

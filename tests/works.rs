@@ -218,6 +218,109 @@ fn placing_is_put_away_by_a_right_click_stop_or_losing_the_builders() {
     let _ = ids(&world, Team::Blue);
 }
 
+/// A charge of `team`'s buried at `at`.
+fn bury(world: &mut World, team: Team, at: Vec2) -> u32 {
+    let id = world.ids.next_id();
+    world.works.charges.push(works::Charge { id, team, pos: at });
+    id
+}
+
+fn sprung(events: &[Event], id: u32) -> bool {
+    events.iter().any(|e| matches!(e, Event::ChargeSprung { charge, .. } if *charge == id))
+}
+
+#[test]
+fn dynamiters_dig_a_charge_with_the_powder_house_standing() {
+    let mut world = open_world();
+    let rifles = world.spawn(Team::Blue, Kind::Rifleman, OPEN);
+    let tnt = world.spawn(Team::Blue, Kind::Dynamiter, OPEN + vec2(0.0, 30.0));
+    assert!(!place(&mut world, Team::Blue, Work::Charge, OPEN + vec2(40.0, 0.0), &[tnt]), "no powder house");
+    let bt = world.tuning.buildings.clone();
+    rts::buildings::raise(&mut world.terrain, Team::Blue, rts::buildings::Kind::PowderHouse, &bt);
+    assert!(!place(&mut world, Team::Blue, Work::Charge, OPEN + vec2(40.0, 0.0), &[rifles]), "riflemen dig none");
+    assert!(place(&mut world, Team::Blue, Work::Charge, OPEN + vec2(40.0, 0.0), &[rifles, tnt]));
+    assert!(world.squad(rifles).is_some_and(|s| s.orders.is_empty()), "only the dynamiters go");
+    let events = common::steps(&mut world, Input::NONE, 900);
+    assert!(events.iter().any(|e| matches!(e, Event::WorkDone { work: Work::Charge, .. })));
+    assert_eq!(world.works.charges.len(), 1);
+    assert_eq!(world.works.charges[0].pos, OPEN + vec2(40.0, 0.0));
+    // Our own men walk over it and nothing happens.
+    if let Some(squad) = world.squads.iter_mut().find(|s| s.id == rifles) {
+        squad.order(Order::Move { to: OPEN + vec2(40.0, 0.0) }, false);
+    }
+    let events = common::steps(&mut world, Input::NONE, 300);
+    assert!(!events.iter().any(|e| matches!(e, Event::ChargeSprung { .. })), "{events:?}");
+    assert_eq!(world.works.charges.len(), 1);
+
+    // At most `charges_most`, buried and being dug.
+    let most = world.tuning.works.charges_most;
+    for i in 1..most {
+        bury(&mut world, Team::Blue, OPEN + vec2(-60.0 * i as f32, 60.0));
+    }
+    assert_eq!(
+        works::can_place(&world, Team::Blue, Work::Charge, &[tnt]),
+        Err(works::Blocked::Most)
+    );
+}
+
+#[test]
+fn a_charge_blows_under_a_foe_and_hurts_all_in_its_radius() {
+    let mut world = open_world();
+    let charge = bury(&mut world, Team::Blue, OPEN);
+    let red = world.spawn(Team::Red, Kind::Pistolero, OPEN + vec2(60.0, 0.0));
+    let blue = world.spawn(Team::Blue, Kind::Rifleman, OPEN + vec2(-14.0, 0.0));
+    if let Some(squad) = world.squads.iter_mut().find(|s| s.id == red) {
+        squad.order(Order::Move { to: OPEN + vec2(-60.0, 0.0) }, false);
+    }
+    let mut events = Vec::new();
+    let steps = run_until(&mut world, 600, |world| world.works.charges.is_empty());
+    assert!(steps < 600);
+    events.extend(common::steps(&mut world, Input::NONE, 40));
+    assert!(events.iter().any(|e| matches!(e, Event::Blast { team: Team::Blue, .. })), "{events:?}");
+    let hurt = |world: &World, id: u32| {
+        world.squad(id).is_none_or(|s| s.men.iter().any(|m| m.hp < 10.0) || s.men.len() < 5)
+    };
+    assert!(hurt(&world, red), "the foe over it");
+    assert!(hurt(&world, blue), "and blue's own men by it: a blast hurts all");
+    let _ = charge;
+}
+
+#[test]
+fn an_ally_walks_over_a_charge_and_a_blast_sets_it_off() {
+    let tuning = rts::Tuning { start: "path".into(), mode: rts::modes::Mode::Teams, ..rts::Tuning::default() };
+    let mut world = World::new(1, tuning);
+    world.squads.clear();
+    assert!(!world.terrain.foes(Team::Blue, Team::Green));
+    let at = world.terrain.nearest_open(world.terrain.fort(Team::Blue).gate() + vec2(60.0, 0.0));
+    let charge = bury(&mut world, Team::Blue, at);
+    world.spawn(Team::Green, Kind::Pistolero, at);
+    let events = common::steps(&mut world, Input::NONE, 60);
+    assert!(!sprung(&events, charge), "an ally lights none");
+    world.squads.clear();
+    // A blast in reach lights it, and it blows `charge_fuse` steps on.
+    let mut events = Vec::new();
+    let tick = world.clock;
+    world.combat.tnt.sticks.push(tnt::Stick {
+        team: Team::Red,
+        squad: 0,
+        from: at + vec2(12.0, 0.0),
+        to: at + vec2(12.0, 0.0),
+        damage: 3.0,
+        thrown: tick,
+        lands: tick,
+        blows: tick + 1,
+        peak: 4.0,
+    });
+    events.extend(step(&mut world, Input::NONE));
+    assert!(sprung(&events, charge), "{events:?}");
+    let blasts = |events: &[Event]| events.iter().filter(|e| matches!(e, Event::Blast { team: Team::Blue, .. })).count();
+    let fuse = world.tuning.works.charge_fuse;
+    let before: Vec<Event> = common::steps(&mut world, Input::NONE, fuse - 1);
+    assert_eq!(blasts(&before), 0);
+    let after = common::steps(&mut world, Input::NONE, 2);
+    assert_eq!(blasts(&after), 1);
+}
+
 #[test]
 fn the_works_start_holds_and_passes_the_engine_s_checks() {
     let tuning = rts::Tuning { start: "works".into(), ..rts::Tuning::default() };
