@@ -242,7 +242,7 @@ fn a_shop_that_burns_loses_its_upgrades_and_built_again_sells_them_again() {
 fn red_buys_its_upgrades_by_its_plan_once_the_shop_stands() {
     let mut world = common::world("base");
     world.squads.clear();
-    let plan = world.tuning.ai.plan.clone();
+    let plan = world.tuning.ai.normal.plan.clone();
     for improvement in Improvement::ALL {
         assert!(plan.contains(&Step::Improve(improvement)), "the plan never buys {improvement:?}");
     }

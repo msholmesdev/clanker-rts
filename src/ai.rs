@@ -1,26 +1,39 @@
-//! The computer opponent: red, and blue too for self-play (`ai.blue`). Every
+//! The computer opponent: red, and blue too for self-play (`ai.blue`), each at
+//! a level (`Level`: easy, normal, hard), red's chosen on the title. A level is
+//! a table of `[ai]`, `LevelTuning`: its plan and how it attacks. Every
 //! `think_every` steps a side thinks:
 //!
-//! 1. It takes the next step of its plan, `ai.plan`, a kind to recruit or a
-//!    building to build, when it has the money, and saves for it when it has
-//!    not. A kind it lacks a building for has it build that first; a building
-//!    up already is skipped. An upgrade goes on a claim it has held long
-//!    enough with its lot free, a mill where it pays most, a stockade or a
-//!    hotel nearest the enemy's fort; with none, the step is skipped. A shop's
-//!    upgrade is bought once its shop stands, skipped before. Recruits
-//!    come out of its hotel nearest the enemy's fort, but with an enemy by its
-//!    own.
+//! 1. It takes the next step of its plan, a kind to recruit or a building to
+//!    build, when it has the money, and saves for it when it has not, no
+//!    sooner than `pace` steps after the last it paid for. A kind it lacks a
+//!    building for has it build that first; a building up already is skipped.
+//!    An upgrade goes on a claim it has held long enough with its lot free, a
+//!    mill where it pays most, a stockade or a hotel nearest the enemy's fort;
+//!    with none, the step is skipped. A shop's upgrade is bought once its shop
+//!    stands, skipped before. Recruits come out of its hotel nearest the
+//!    enemy's fort, but with an enemy by its own. A level with `cap` recruits
+//!    no more while its army is worth that, and one with `counter` recruits,
+//!    of the kinds it has the buildings for, the one that does best against
+//!    the enemy's army (`counter`, `EDGE`).
 //! 2. It defends: an enemy squad near its fort, or on or by a claim it holds,
-//!    is met by its nearest squads not attacking until they outweigh it.
+//!    is met by its nearest squads not attacking until they outweigh it
+//!    `outweigh` times. A level that clears (`clear`) meets an enemy squad by
+//!    any claim of its half of the map so, and sends no squad alone to a
+//!    claim an enemy stands by.
 //! 3. It attacks with a group: when its squads not defending outweigh the
 //!    enemy's army `attack_ratio` times, and are worth `attack_at`, they all go
 //!    for the enemy fort, turning on enemy squads they meet on the way, and
-//!    burning the enemy's buildings they come within `engage` of. When
-//!    the attackers fall below `retreat` of the enemy, the attack is over.
+//!    burning the enemy's buildings they come within `engage` of. A level with
+//!    `muster` has them gather first (`Job::Muster`) by the claim it holds
+//!    nearest the enemy's fort, and set out together. With an attack on, the
+//!    squads raised since follow each as it comes, or, with `wave`, together
+//!    once they are worth that. When the attackers fall below `retreat` of the
+//!    enemy, the attack is over.
 //! 4. Every other squad goes to the nearest claim the side does not hold,
 //!    but a squad short of men by its fort, which stays until it is whole.
-//! 5. Stances by job: defenders and attackers fight, the rest hold, and a
-//!    squad worth less than `flee_below` of its cost retreats when shot at.
+//! 5. Stances by job: defenders, attackers and those gathering fight, the rest
+//!    hold, and a squad worth less than `flee_below` of its cost retreats when
+//!    shot at.
 //!
 //! It gives its squads the orders a player gives (move, attack, siege) and
 //! recruits as a player does. It sees no more than a player would use: where
@@ -32,11 +45,35 @@ use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::buildings::{self, Stage};
+use crate::control;
 use crate::economy;
 use crate::improvements::{self, Improvement};
 use crate::squads::{Kind, Order, Squad, Team};
-use crate::stances::Stance;
+use crate::stances::{self, Stance};
 use crate::{Event, World};
+
+/// How well the computer plays: red's is chosen on the title.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    Easy,
+    #[default]
+    Normal,
+    Hard,
+}
+
+impl Level {
+    pub const ALL: [Level; 3] = [Level::Easy, Level::Normal, Level::Hard];
+
+    /// What the title calls the rider of this level.
+    pub fn name(self) -> &'static str {
+        match self {
+            Level::Easy => "Greenhorn",
+            Level::Normal => "Gunhand",
+            Level::Hard => "Desperado",
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,27 +81,71 @@ pub struct AiTuning {
     /// Whether the computer plays red in a match, and blue too, for self-play.
     pub red: bool,
     pub blue: bool,
+    /// Red's level when a match is made, which the title's choice changes, and
+    /// blue's, for self-play.
+    pub level: Level,
+    pub blue_level: Level,
     /// Steps between a side's thoughts.
     pub think_every: u32,
-    /// The kinds a side recruits and the buildings it builds, in order, then
-    /// again from the first.
-    pub plan: Vec<Step>,
     /// Pixels from its fort that an enemy squad is a threat, and from a claim
     /// it holds.
     pub guard_fort: f32,
     pub guard_claim: f32,
-    /// An attack starts when the squads free for it are worth this many times
-    /// the enemy's army, and at least `attack_at`; it ends when the attackers
-    /// are worth less than `retreat` times it.
-    pub attack_ratio: f32,
-    pub attack_at: f32,
-    pub retreat: f32,
     /// Pixels within which an attacker turns on an enemy squad, or else
     /// burns an enemy building.
     pub engage: f32,
     /// A squad worth less than this share of its cost, not attacking or
     /// defending, retreats when shot at.
     pub flee_below: f32,
+    /// Steps at most a muster waits for its squads before it sets out.
+    pub muster_steps: u32,
+    /// A level each.
+    pub easy: LevelTuning,
+    pub normal: LevelTuning,
+    pub hard: LevelTuning,
+}
+
+impl AiTuning {
+    pub fn of(&self, level: Level) -> &LevelTuning {
+        match level {
+            Level::Easy => &self.easy,
+            Level::Normal => &self.normal,
+            Level::Hard => &self.hard,
+        }
+    }
+}
+
+/// What a level of the computer does.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LevelTuning {
+    /// The kinds a side recruits and the buildings it builds, in order, then
+    /// again from the first.
+    pub plan: Vec<Step>,
+    /// Steps at least from a step of the plan it paid for to the next.
+    pub pace: u32,
+    /// It recruits no more while its army is worth this; 0 for no such end.
+    pub cap: f32,
+    /// Whether it recruits by what the enemy fields (`counter`).
+    pub counter: bool,
+    /// A threat is met by squads worth this many times it.
+    pub outweigh: f32,
+    /// Whether it clears the claims of its half of the map: an enemy squad by
+    /// one it does not hold is a threat too, and no squad is sent alone to
+    /// take a claim an enemy squad stands by.
+    pub clear: bool,
+    /// An attack starts when the squads free for it are worth this many times
+    /// the enemy's army, and at least `attack_at`; it ends when the attackers
+    /// are worth less than `retreat` times it.
+    pub attack_ratio: f32,
+    pub attack_at: f32,
+    pub retreat: f32,
+    /// Pixels within which the squads of an attack gather before they set
+    /// out; 0 and they set out as they are.
+    pub muster: f32,
+    /// With an attack on, the squads raised since follow it together once
+    /// they are worth this; 0 and each follows as it comes.
+    pub wave: f32,
 }
 
 /// A step of the computer's plan: written in `tuning.toml` as the kind's, the
@@ -85,6 +166,8 @@ pub enum Job {
     Claim { claim: u32 },
     /// Fight that enemy squad, a threat, until it is gone or no threat.
     Defend { enemy: u32 },
+    /// Gather at the side's muster, then attack with the others there.
+    Muster,
     /// Go for the enemy fort with the group.
     Attack,
 }
@@ -95,15 +178,37 @@ pub struct Duty {
     pub job: Job,
 }
 
+/// Where the squads of an attack gather, and the clock it was called on.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Muster {
+    pub at: Vec2,
+    pub since: u32,
+}
+
 /// One side's mind.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Side {
     /// Whether the computer plays this side.
     pub on: bool,
+    /// How well.
+    pub level: Level,
     /// The index in the plan of the next kind to recruit.
     pub next: usize,
+    /// The clock before which it takes no step of its plan (`pace`).
+    pub ready: u32,
     /// Each squad's job; a squad with none is free.
     pub duties: Vec<Duty>,
+    /// Where its squads of `Job::Muster` gather.
+    pub muster: Option<Muster>,
+}
+
+impl Side {
+    /// The side's computer off, with nothing in hand.
+    pub fn stand_down(&mut self) {
+        self.on = false;
+        self.duties.clear();
+        self.muster = None;
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -158,32 +263,37 @@ pub fn prune(ai: &mut Ai, squads: &[Squad]) {
 
 /// One side's thought.
 pub fn think(world: &mut World, team: Team, events: &mut Vec<Event>) {
-    recruit(world, team, events);
+    plan_step(world, team, events);
     let enemy = team.other();
     let i = team.index();
+    let lt = world.tuning.ai.of(world.ai.sides[i].level);
+    let (attack_ratio, attack_at, retreat) = (lt.attack_ratio, lt.attack_at, lt.retreat);
+    let (muster_within, wave) = (lt.muster, lt.wave);
+    let (outweigh, clear) = (lt.outweigh, lt.clear);
 
     // Duties of squads gone are gone, and so are those done.
     let mut duties = std::mem::take(&mut world.ai.sides[i].duties);
     duties.retain(|duty| world.squad(duty.squad).is_some());
-    let threats = threats(world, team);
+    let threats = threats(world, team, clear);
     duties.retain(|duty| match duty.job {
         Job::Claim { claim } => {
             world.terrain.claims.iter().any(|c| c.id == claim && c.owner != Some(team))
                 && world.squad(duty.squad).is_some_and(|squad| !mending(world, squad))
         }
         Job::Defend { enemy } => threats.contains(&enemy),
-        Job::Attack => true,
+        Job::Muster | Job::Attack => true,
     });
+    let worth_of = |world: &World, ids: &[u32]| -> f32 {
+        ids.iter().filter_map(|id| world.squad(*id)).map(|squad| worth(world, squad)).sum()
+    };
+    let with = |duties: &[Duty], job: Job| -> Vec<u32> {
+        duties.iter().filter(|duty| duty.job == job).map(|duty| duty.squad).collect()
+    };
 
     // The attack is over when the attackers are too few.
-    let attackers: f32 = duties
-        .iter()
-        .filter(|duty| duty.job == Job::Attack)
-        .filter_map(|duty| world.squad(duty.squad))
-        .map(|squad| worth(world, squad))
-        .sum();
+    let attackers = worth_of(world, &with(&duties, Job::Attack));
     let enemy_army = army(world, enemy);
-    if attackers > 0.0 && attackers < enemy_army * world.tuning.ai.retreat {
+    if attackers > 0.0 && attackers < enemy_army * retreat {
         duties.retain(|duty| duty.job != Job::Attack);
     }
 
@@ -197,18 +307,15 @@ pub fn think(world: &mut World, team: Team, events: &mut Vec<Event>) {
     for threat in threats {
         let Some(foe) = world.squad(threat) else { continue };
         let (foe_pos, foe_worth) = (foe.pos, worth(world, foe));
-        let mut held: f32 = duties
-            .iter()
-            .filter(|duty| duty.job == Job::Defend { enemy: threat })
-            .filter_map(|duty| world.squad(duty.squad))
-            .map(|squad| worth(world, squad))
-            .sum();
-        while held < foe_worth {
+        let mut held = worth_of(world, &with(&duties, Job::Defend { enemy: threat }));
+        while held < foe_worth * outweigh {
             // The nearest squad that is not attacking or defending.
             let pick = world
                 .squads_of(team)
                 .filter(|squad| {
-                    duties.iter().all(|duty| duty.squad != squad.id || matches!(duty.job, Job::Claim { .. }))
+                    duties
+                        .iter()
+                        .all(|duty| duty.squad != squad.id || matches!(duty.job, Job::Claim { .. } | Job::Muster))
                 })
                 .map(|squad| (squad.pos.distance(foe_pos), squad.id))
                 .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -219,22 +326,51 @@ pub fn think(world: &mut World, team: Team, events: &mut Vec<Event>) {
         }
     }
 
-    // Attack, with every squad not defending, when they are enough.
+    // Attack, with every squad not defending, when they are enough: at once,
+    // or gathered at a muster first. With an attack on, those raised since
+    // follow.
     let attacking = duties.iter().any(|duty| duty.job == Job::Attack);
-    let free: Vec<u32> = world
+    let loose: Vec<u32> = world
         .squads_of(team)
-        .filter(|squad| {
-            duties.iter().all(|duty| duty.squad != squad.id || matches!(duty.job, Job::Claim { .. } | Job::Attack))
-        })
+        .filter(|squad| duties.iter().all(|duty| duty.squad != squad.id || matches!(duty.job, Job::Claim { .. })))
         .map(|squad| squad.id)
         .collect();
-    let free_worth: f32 = free.iter().filter_map(|id| world.squad(*id)).map(|squad| worth(world, squad)).sum();
-    let at = &world.tuning.ai;
-    let strong = free_worth >= enemy_army * at.attack_ratio && free_worth >= at.attack_at;
-    if attacking || strong {
-        for id in &free {
-            duties.retain(|duty| duty.squad != *id);
-            duties.push(Duty { squad: *id, job: Job::Attack });
+    let set = |duties: &mut Vec<Duty>, ids: &[u32], job: Job| {
+        duties.retain(|duty| !ids.contains(&duty.squad));
+        duties.extend(ids.iter().map(|id| Duty { squad: *id, job }));
+    };
+    let mut band = with(&duties, Job::Muster);
+    let mut muster = world.ai.sides[i].muster.filter(|_| !band.is_empty());
+    if let Some(called) = muster {
+        band.extend(&loose);
+        set(&mut duties, &loose, Job::Muster);
+        let gathered = band
+            .iter()
+            .filter_map(|id| world.squad(*id))
+            .all(|squad| squad.pos.distance(called.at) <= muster_within);
+        let late = world.clock >= called.since.saturating_add(world.tuning.ai.muster_steps);
+        if !attacking && worth_of(world, &band) < enemy_army * retreat {
+            // The enemy has grown past it: not this time.
+            duties.retain(|duty| duty.job != Job::Muster);
+            muster = None;
+        } else if gathered || late {
+            set(&mut duties, &band, Job::Attack);
+            muster = None;
+        }
+    } else {
+        // Left of a muster that is no more.
+        duties.retain(|duty| duty.job != Job::Muster);
+        let pool = worth_of(world, &loose);
+        let enough = if attacking {
+            !loose.is_empty() && pool >= wave
+        } else {
+            pool >= enemy_army * attack_ratio && pool >= attack_at
+        };
+        if enough && muster_within > 0.0 && loose.len() > 1 {
+            set(&mut duties, &loose, Job::Muster);
+            muster = Some(Muster { at: muster_point(world, team), since: world.clock });
+        } else if enough {
+            set(&mut duties, &loose, Job::Attack);
         }
     }
 
@@ -245,6 +381,7 @@ pub fn think(world: &mut World, team: Team, events: &mut Vec<Event>) {
         .filter(|squad| duties.iter().all(|duty| duty.squad != squad.id) && !mending(world, squad))
         .map(|squad| squad.id)
         .collect();
+    let guard_claim = world.tuning.ai.guard_claim;
     for id in idle {
         let Some(pos) = world.squad(id).map(|squad| squad.pos) else { continue };
         let pick = world
@@ -252,6 +389,7 @@ pub fn think(world: &mut World, team: Team, events: &mut Vec<Event>) {
             .claims
             .iter()
             .filter(|claim| claim.owner != Some(team))
+            .filter(|claim| !clear || !world.squads_of(enemy).any(|foe| foe.pos.distance(claim.pos) <= guard_claim))
             .map(|claim| {
                 let sent = duties.iter().filter(|duty| duty.job == Job::Claim { claim: claim.id }).count();
                 (sent, claim.pos.distance(pos), claim.id)
@@ -277,6 +415,17 @@ pub fn think(world: &mut World, team: Team, events: &mut Vec<Event>) {
                 Order::Move { to: claim.pos }
             }
             Job::Defend { enemy } => Order::Attack { squad: enemy },
+            Job::Muster => {
+                let Some(called) = muster else { continue };
+                let there = |p: Vec2| p.distance(called.at) <= muster_within;
+                match squad.orders.first() {
+                    Some(Order::Move { to }) if there(*to) => continue,
+                    None if there(squad.pos) => continue,
+                    _ => {}
+                }
+                let spots = control::free_spread(called.at, 1, team, &world.terrain, &world.squads, &[squad.id]);
+                Order::Move { to: spots[0] }
+            }
             Job::Attack => {
                 let near = world
                     .squads_of(enemy)
@@ -315,7 +464,7 @@ pub fn think(world: &mut World, team: Team, events: &mut Vec<Event>) {
             let job = duties.iter().find(|duty| duty.squad == squad.id).map(|duty| duty.job);
             let cost = world.tuning.squads.of(squad.kind).cost as f32;
             let stance = match job {
-                Some(Job::Defend { .. } | Job::Attack) => Stance::Fight,
+                Some(Job::Defend { .. } | Job::Muster | Job::Attack) => Stance::Fight,
                 _ if worth(world, squad) < cost * world.tuning.ai.flee_below => Stance::Retreat,
                 _ => Stance::Hold,
             };
@@ -328,7 +477,28 @@ pub fn think(world: &mut World, team: Team, events: &mut Vec<Event>) {
         }
     }
     world.ai.sides[i].duties = duties;
+    world.ai.sides[i].muster = muster;
 }
+
+/// Where a side's attack gathers: on its own fort's side of the claim it
+/// holds nearest the enemy's fort, or with no claim, out of its gate.
+pub fn muster_point(world: &World, team: Team) -> Vec2 {
+    let own = world.terrain.fort(team);
+    let enemy = world.terrain.fort(team.other()).pos;
+    world
+        .terrain
+        .claims
+        .iter()
+        .filter(|claim| claim.owner == Some(team))
+        .min_by(|a, b| a.pos.distance(enemy).total_cmp(&b.pos.distance(enemy)).then(a.id.cmp(&b.id)))
+        .map_or_else(
+            || stances::home(own, &world.terrain),
+            |claim| world.terrain.nearest_open(claim.pos + (own.pos - claim.pos).normalized() * MUSTER_BACK),
+        )
+}
+
+/// Pixels from the claim, toward its own fort, a side's muster gathers.
+pub const MUSTER_BACK: f32 = 40.0;
 
 /// Whether a squad of men stands short of them by its standing fort, where
 /// they come back: a wagon is never mended.
@@ -340,18 +510,71 @@ pub fn mending(world: &World, squad: &Squad) -> bool {
         && fort.distance_to(squad.pos) <= world.tuning.forts.reach
 }
 
+/// How a kind does against another at the same money, a row against a column
+/// in the order of `Kind::ALL`: the margins of `tests/balance.rs`'s duel table
+/// (2026-12-01), each pairing's two taken together. What a player learns by
+/// playing, the computer is told.
+pub const EDGE: [[f32; 5]; 5] = [
+    [0.0, 0.28, 0.36, -0.49, -0.42],
+    [-0.28, 0.0, 0.26, -0.01, -0.43],
+    [-0.36, -0.26, 0.0, -0.27, 0.55],
+    [0.49, 0.01, 0.27, 0.0, -0.5],
+    [0.42, 0.43, -0.55, 0.5, 0.0],
+];
+
+/// A kind must do this much better than the plan's against the enemy's army
+/// to be recruited in its stead.
+pub const COUNTER_BY: f32 = 0.1;
+
+/// The kind a side that counters recruits when its plan says `plan`: of the
+/// kinds it has the buildings for, the one that does best against the enemy's
+/// squads, each by its worth (`EDGE`), when that is `COUNTER_BY` better than
+/// the plan's; or else the plan's.
+pub fn counter(world: &World, team: Team, plan: Kind) -> Kind {
+    let foes: Vec<(usize, f32)> =
+        world.squads_of(team.other()).map(|foe| (foe.kind as usize, worth(world, foe))).collect();
+    let total: f32 = foes.iter().map(|(_, worth)| worth).sum();
+    if total <= 0.0 {
+        return plan;
+    }
+    let score = |kind: Kind| foes.iter().map(|(foe, worth)| EDGE[kind as usize][*foe] * worth).sum::<f32>() / total;
+    let best = Kind::ALL
+        .into_iter()
+        .filter(|kind| buildings::unlocked(&world.terrain, team, *kind))
+        .map(|kind| (score(kind), kind))
+        .max_by(|a, b| a.0.total_cmp(&b.0).then((b.1 as usize).cmp(&(a.1 as usize))));
+    match best {
+        Some((most, kind)) if most > score(plan) + COUNTER_BY => kind,
+        _ => plan,
+    }
+}
+
+/// What came of a step of the plan.
+enum Took {
+    /// Not yet: it saves for it, or waits for a building.
+    Waits,
+    /// Nothing to do for it now: the next.
+    Skipped,
+    /// It paid for a building the step needs, and waits for it.
+    Began,
+    Paid,
+}
+
 /// The next step of the plan, when the side has the money for it: a kind
 /// recruited, or a building begun. A kind locked has the side build what it
 /// lacks first, and wait for it; a building up or going up is skipped.
-fn recruit(world: &mut World, team: Team, events: &mut Vec<Event>) {
-    let plan = &world.tuning.ai.plan;
-    if plan.is_empty() {
+fn plan_step(world: &mut World, team: Team, events: &mut Vec<Event>) {
+    let side = &world.ai.sides[team.index()];
+    let lt = world.tuning.ai.of(side.level);
+    if lt.plan.is_empty() || world.clock < side.ready {
         return;
     }
-    let side = &world.ai.sides[team.index()];
+    let (step, len) = (lt.plan[side.next % lt.plan.len()], lt.plan.len());
+    let (pace, cap, counters) = (lt.pace, lt.cap, lt.counter);
     let free = |world: &World, kind: buildings::Kind| {
         buildings::of(&world.terrain, team, kind).is_some_and(|b| matches!(b.stage, Stage::Lot | Stage::Ruin))
     };
+    let paid = |paid: bool| if paid { Took::Paid } else { Took::Waits };
     // Out of the hotel nearest the enemy's fort, but with an enemy by its own.
     let fort = world.terrain.fort(team);
     let pressed = world.squads_of(team.other()).any(|foe| fort.distance_to(foe.pos) <= world.tuning.ai.guard_fort);
@@ -363,32 +586,42 @@ fn recruit(world: &mut World, team: Team, events: &mut Vec<Event>) {
         .filter(|claim| !pressed && buildings::hotel(&world.terrain, team, claim.id).is_some())
         .min_by(|a, b| a.pos.distance(enemy_fort).total_cmp(&b.pos.distance(enemy_fort)).then(a.id.cmp(&b.id)))
         .map(|claim| claim.id);
-    let done = match plan[side.next % plan.len()] {
+    let took = match step {
         Step::Build(kind) if kind.on_claim() => match upgrade_spot(world, team, kind) {
-            Some(claim) => buildings::upgrade(world, team, claim, kind, events),
-            None => true,
+            Some(claim) => paid(buildings::upgrade(world, team, claim, kind, events)),
+            None => Took::Skipped,
         },
-        Step::Build(kind) => !free(world, kind) || buildings::build(world, team, kind, events),
+        Step::Build(kind) if !free(world, kind) => Took::Skipped,
+        Step::Build(kind) => paid(buildings::build(world, team, kind, events)),
         // Skipped while its shop does not stand, or once bought.
         Step::Improve(improvement) => {
-            !buildings::standing(&world.terrain, team, improvement.shop())
+            if !buildings::standing(&world.terrain, team, improvement.shop())
                 || improvements::left(&world.terrain, team, improvement).is_some()
-                || improvements::buy(world, team, improvement, events)
+            {
+                Took::Skipped
+            } else {
+                paid(improvements::buy(world, team, improvement, events))
+            }
         }
+        Step::Recruit(_) if cap > 0.0 && army(world, team) >= cap => Took::Skipped,
         Step::Recruit(kind) => {
             let missing = buildings::missing(&world.terrain, team, kind);
             if let Some(need) = missing.into_iter().find(|need| free(world, *need)) {
-                buildings::build(world, team, need, events);
-                false
+                if buildings::build(world, team, need, events) { Took::Began } else { Took::Waits }
+            } else if !buildings::unlocked(&world.terrain, team, kind) {
+                Took::Waits
             } else {
-                buildings::unlocked(&world.terrain, team, kind)
-                    && economy::recruit_at(world, team, kind, hotel, events)
+                let kind = if counters { counter(world, team, kind) } else { kind };
+                paid(economy::recruit_at(world, team, kind, hotel, events))
             }
         }
     };
-    if done {
-        let len = world.tuning.ai.plan.len();
-        let side = &mut world.ai.sides[team.index()];
+    let clock = world.clock;
+    let side = &mut world.ai.sides[team.index()];
+    if matches!(took, Took::Paid | Took::Began) {
+        side.ready = clock + pace;
+    }
+    if matches!(took, Took::Paid | Took::Skipped) {
         side.next = (side.next + 1) % len;
     }
 }
@@ -416,12 +649,21 @@ pub fn upgrade_spot(world: &World, team: Team, kind: buildings::Kind) -> Option<
     pick.map(|claim| claim.id)
 }
 
-/// The enemy squads near the side's fort or on or by a claim it holds.
-fn threats(world: &World, team: Team) -> Vec<u32> {
+/// The enemy squads near the side's fort or on or by a claim it holds, and,
+/// when it clears its half of the map, by a claim there it does not hold:
+/// one no nearer the enemy's fort than its own.
+fn threats(world: &World, team: Team, clear: bool) -> Vec<u32> {
     let at = &world.tuning.ai;
     let fort = world.terrain.fort(team);
-    let held: Vec<Vec2> =
-        world.terrain.claims.iter().filter(|claim| claim.owner == Some(team)).map(|claim| claim.pos).collect();
+    let theirs = world.terrain.fort(team.other()).pos;
+    let near = |p: Vec2| p.distance(fort.pos) <= p.distance(theirs) + 1.0;
+    let held: Vec<Vec2> = world
+        .terrain
+        .claims
+        .iter()
+        .filter(|claim| claim.owner == Some(team) || clear && near(claim.pos))
+        .map(|claim| claim.pos)
+        .collect();
     world
         .squads_of(team.other())
         .filter(|foe| {

@@ -72,7 +72,11 @@ fn red_s_computer_plays_until_seat_one_gives_input_then_gives_it_over() {
     }
     assert!(world.ai.side(Team::Red).on);
     assert_eq!(hud::red_rider(&world), "the computer");
-    assert!(texts(&world, 0).iter().any(|t| t == "You ride for blue. Red: the computer"));
+    // Blue's title offers the computer's levels; red's does not.
+    for level in rts::ai::Level::ALL {
+        assert!(texts(&world, 0).iter().any(|t| t == level.name()), "no {level:?} on blue's title");
+        assert!(!texts(&world, 1).iter().any(|t| t == level.name()), "{level:?} on red's title");
+    }
 
     // Seat 1's pointer over its window is enough.
     as_seat(&mut world, 1, common::at((100, 100)));
@@ -80,6 +84,8 @@ fn red_s_computer_plays_until_seat_one_gives_input_then_gives_it_over() {
     assert!(!world.ai.side(Team::Red).on);
     assert_eq!(hud::red_rider(&world), "a second player");
     assert!(texts(&world, 1).iter().any(|t| t == "You ride for red, against blue"));
+    assert!(texts(&world, 0).iter().any(|t| t == "You ride for blue. Red: a second player"));
+    assert!(hud::level_buttons(&world, 0).is_empty(), "levels for a second player");
 
     // It stays a person's through the match.
     as_seat(&mut world, 0, Input { start: true, ..Input::NONE });

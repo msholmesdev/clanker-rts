@@ -65,7 +65,7 @@ fn two_computers_end_a_match_with_a_winner() {
 #[test]
 fn red_recruits_and_builds_by_its_plan_and_saves_for_the_next() {
     let mut world = a_match(1, false);
-    let plan = world.tuning.ai.plan.clone();
+    let plan = world.tuning.ai.normal.plan.clone();
     assert!(plan.iter().any(|step| matches!(step, Step::Build(_))), "the plan builds");
     let mut done = Vec::new();
     for _ in 0..12_000 {
@@ -98,7 +98,7 @@ fn red_recruits_and_builds_by_its_plan_and_saves_for_the_next() {
 #[test]
 fn red_builds_what_a_kind_of_its_plan_needs_then_recruits_it() {
     let mut world = a_match(1, false);
-    world.tuning.ai.plan = vec![Step::Recruit(Kind::Gatling)];
+    world.tuning.ai.normal.plan = vec![Step::Recruit(Kind::Gatling)];
     world.economy.money[Team::Red.index()] = 2000;
     let mut built = Vec::new();
     let mut recruited = None;

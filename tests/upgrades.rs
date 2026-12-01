@@ -253,7 +253,7 @@ fn red_upgrades_its_claims_by_its_plan_and_recruits_at_its_hotel() {
     world.terrain.buildings.iter_mut().find(|b| b.claim == Some(near)).unwrap().hp = 0.0;
     assert_eq!(ai::upgrade_spot(&world, Team::Red, Kind::Mill), Some(near));
     assert_eq!(ai::upgrade_spot(&world, Team::Red, Kind::Hotel), Some(water), "nearer blue's fort");
-    let plan = world.tuning.ai.plan.clone();
+    let plan = world.tuning.ai.normal.plan.clone();
     let mill = plan.iter().position(|step| *step == Step::Build(Kind::Mill)).expect("the plan has a mill");
     world.ai.sides[Team::Red.index()].on = true;
     world.ai.sides[Team::Red.index()].next = mill;

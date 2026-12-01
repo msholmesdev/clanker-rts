@@ -12,6 +12,7 @@
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::ai::Level;
 use crate::buildings::{self, Stage};
 use crate::control;
 use crate::economy;
@@ -309,14 +310,64 @@ fn draw_title(d: &mut DrawList, world: &World, seat: usize) {
     d.rect(Rect::new(r.x + 6.0, y - 4.0, r.w - 12.0, 1.0), PANEL_EDGE).tag("hud", 0);
     centered(d, y + 2.0, "Stand on a claim to take it. Claims pay.", DIM);
     // The prompt blinks, a second on and a third of one off.
+    let levels = level_buttons(world, seat);
+    let prompt = if levels.is_empty() { VIEW_H + 10.0 } else { VIEW_H + 6.0 };
     if tick % 80 < 60 {
-        centered(d, VIEW_H + 10.0, "Click or press Enter to ride", TEXT);
+        centered(d, prompt, "Click or press Enter to ride", TEXT);
     }
-    let riders = match seat {
-        0 => format!("You ride for blue. Red: {}", red_rider(world)),
-        _ => "You ride for red, against blue".to_string(),
-    };
-    centered(d, VIEW_H + 24.0, &riders, DIM);
+    if levels.is_empty() {
+        let riders = match seat {
+            0 => format!("You ride for blue. Red: {}", red_rider(world)),
+            _ => "You ride for red, against blue".to_string(),
+        };
+        centered(d, VIEW_H + 24.0, &riders, DIM);
+        return;
+    }
+    // Red's level, the one chosen lit, the one under the pointer edged.
+    d.text(vec2(LEVELS_X, LEVELS_Y + 3.0), LEVELS_LABEL, DIM).tag("hud", 0);
+    let chosen = world.ai.side(Team::Red).level;
+    let over = level_at(world, seat, world.controls[seat].pointer);
+    for (r, level) in levels {
+        let (face, label) = if level == chosen {
+            (Color::hex(0xa26a16), Color::hex(0xfff0a0))
+        } else {
+            (Color::hex(0x4a2c1c), TEXT)
+        };
+        d.rect(r, face).tag("hud", 0);
+        d.rect_outline(r, if over == Some(level) { GOLD } else { INK }).tag("hud", 0);
+        let name = level.name();
+        d.text(vec2((r.x + (r.w - name.len() as f32 * 8.0) / 2.0).floor(), r.y + 3.0), name, label).tag("hud", 0);
+    }
+}
+
+/// The title's choice of red's level: its label, the left and top of the
+/// row, and a button's width and the step to the next.
+const LEVELS_LABEL: &str = "Red is a";
+const LEVELS_X: f32 = 59.0;
+const LEVELS_Y: f32 = VIEW_H + 20.0;
+const LEVEL_W: f32 = 92.0;
+const LEVEL_STEP: f32 = 98.0;
+
+/// The buttons of the title that choose how well the computer plays red, for
+/// seat 0, blue's, while the computer rides for red: none for seat 1, or once
+/// a second player has red, or with the computer off.
+pub fn level_buttons(world: &World, seat: usize) -> Vec<(Rect, Level)> {
+    if seat != 0 || world.screen != Screen::Title || !world.ai.side(Team::Red).on {
+        return Vec::new();
+    }
+    let x = LEVELS_X + LEVELS_LABEL.len() as f32 * 8.0 + 8.0;
+    Level::ALL
+        .iter()
+        .enumerate()
+        .map(|(i, level)| (Rect::new(x + i as f32 * LEVEL_STEP, LEVELS_Y, LEVEL_W, 14.0), *level))
+        .collect()
+}
+
+/// The level whose button of the title is under `pointer`, for `seat`.
+pub fn level_at(world: &World, seat: usize, pointer: Option<(i32, i32)>) -> Option<Level> {
+    let (x, y) = pointer?;
+    let p = vec2(x as f32, y as f32);
+    level_buttons(world, seat).into_iter().find(|(r, _)| r.contains(p)).map(|(_, level)| level)
 }
 
 /// Who plays red: a second player, the computer, or no one.

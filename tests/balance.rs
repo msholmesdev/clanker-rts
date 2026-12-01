@@ -6,7 +6,7 @@
 mod common;
 
 use engine::prelude::*;
-use rts::ai;
+use rts::ai::{self, Level};
 use rts::squads::{Kind, Order, Team};
 use rts::{Event, Screen, Tuning, World};
 
@@ -245,3 +245,128 @@ fn self_play_table() {
     println!("blue {} red {}, median {median} frames", wins[0], wins[1]);
 }
 
+
+/// `a` against `b` over the seeds 1 to `seeds`, each seed played twice, `a`
+/// as blue and then as red, so the map's lean to blue counts for neither:
+/// `a`'s wins, `b`'s, and the matches with no winner in 40000 frames. A seed
+/// a thread: the matches do not touch each other.
+#[allow(clippy::disallowed_methods, clippy::disallowed_types)]
+fn versus(tuning: &Tuning, a: Level, b: Level, seeds: u64) -> [u32; 3] {
+    let play = |seed: u64| {
+        let mut score = [0; 3];
+        for (blue, red) in [(a, b), (b, a)] {
+            let mut tuning = tuning.clone();
+            tuning.ai.blue_level = blue;
+            tuning.ai.level = red;
+            // With `a` against itself, blue's wins, then red's.
+            let slot = match self_play(seed, &tuning, 40_000).winner {
+                None => 2,
+                Some(team) if a == b => team.index(),
+                Some(team) => usize::from((if team == Team::Blue { blue } else { red }) != a),
+            };
+            score[slot] += 1;
+        }
+        score
+    };
+    let mut total = [0; 3];
+    std::thread::scope(|scope| {
+        let games: Vec<_> = (1..=seeds).map(|seed| scope.spawn(move || play(seed))).collect();
+        for game in games {
+            let score = game.join().expect("a match panicked");
+            for (sum, n) in total.iter_mut().zip(score) {
+                *sum += n;
+            }
+        }
+    });
+    total
+}
+
+/// The pairs of `BALANCE_LEVELS`, as `hard:normal normal:easy`, or every pair.
+#[allow(clippy::disallowed_methods)]
+fn level_pairs() -> Vec<(Level, Level)> {
+    let level = |name: &str| match name {
+        "easy" => Level::Easy,
+        "normal" => Level::Normal,
+        "hard" => Level::Hard,
+        other => panic!("no level `{other}`"),
+    };
+    match std::env::var("BALANCE_LEVELS") {
+        Ok(pairs) => pairs
+            .split_whitespace()
+            .map(|pair| pair.split_once(':').map_or_else(|| panic!("`{pair}` is not a:b"), |(a, b)| (level(a), level(b))))
+            .collect(),
+        Err(_) => vec![(Level::Hard, Level::Normal), (Level::Normal, Level::Easy), (Level::Hard, Level::Easy)],
+    }
+}
+
+/// Each level against the next: `BALANCE_SEEDS=N` seeds, each twice, a side each.
+#[test]
+#[ignore]
+fn levels_table() {
+    let tuning = trial_tuning();
+    #[allow(clippy::disallowed_methods)]
+    let seeds: u64 = std::env::var("BALANCE_SEEDS").ok().and_then(|n| n.parse().ok()).unwrap_or(20);
+    for (a, b) in level_pairs() {
+        let [won, lost, none] = versus(&tuning, a, b, seeds);
+        println!("{a:?} against {b:?}, {} matches: {won} to {lost}, {none} with no winner", 2 * seeds);
+    }
+}
+
+/// A self-play match every ten seconds: `BALANCE_SEED=N`, the levels the
+/// tuning's. Each side's army's worth, its squads by job (claim, defend,
+/// muster, attack, none), its claims, its money and its fort.
+#[test]
+#[ignore]
+fn match_log() {
+    #[allow(clippy::disallowed_methods)]
+    let seed: u64 = std::env::var("BALANCE_SEED").ok().and_then(|n| n.parse().ok()).unwrap_or(1);
+    let mut tuning = Tuning { start: "match".into(), ..trial_tuning() };
+    tuning.ai.blue = true;
+    let mut world = World::new(seed, tuning);
+    let mut lost = [0; 2];
+    for frame in 0..40_000u32 {
+        if world.screen != Screen::Play {
+            println!("frame {frame}: {:?}", world.screen);
+            break;
+        }
+        for event in common::step(&mut world, Input::NONE) {
+            if let Event::SquadLost { team, .. } = event {
+                lost[team.index()] += 1;
+            }
+        }
+        if frame % 600 != 0 {
+            continue;
+        }
+        let mut line = format!("{:>3}s", frame / 60);
+        for team in [Team::Blue, Team::Red] {
+            let side = world.ai.side(team);
+            let count = |f: fn(&ai::Job) -> bool| side.duties.iter().filter(|duty| f(&duty.job)).count();
+            let squads = world.squads_of(team).count();
+            let jobs = [
+                count(|job| matches!(job, ai::Job::Claim { .. })),
+                count(|job| matches!(job, ai::Job::Defend { .. })),
+                count(|job| matches!(job, ai::Job::Muster)),
+                count(|job| matches!(job, ai::Job::Attack)),
+            ];
+            let kinds: String = Kind::ALL
+                .iter()
+                .map(|kind| world.squads_of(team).filter(|squad| squad.kind == *kind).count().to_string())
+                .collect::<Vec<_>>()
+                .join("/");
+            line += &format!(
+                " | {:>5.0} {kinds} c{} d{} m{} a{} -{} claims {} ${:<4} fort {:>3.0} lost {:>2}",
+                ai::army(&world, team),
+                jobs[0],
+                jobs[1],
+                jobs[2],
+                jobs[3],
+                squads - jobs.iter().sum::<usize>(),
+                world.terrain.claims.iter().filter(|claim| claim.owner == Some(team)).count(),
+                world.economy.money(team),
+                world.terrain.fort(team).hp,
+                lost[team.index()],
+            );
+        }
+        println!("{line}");
+    }
+}

@@ -47,8 +47,12 @@ pub fn build(world: &mut World, name: &str) {
                 world.spawn(Team::Red, kind, mirror(gate + at));
             }
             world.controls[0].camera = view::centered_on(gate + vec2(120.0, -20.0));
-            world.ai.sides[Team::Red.index()].on = world.tuning.ai.red;
-            world.ai.sides[Team::Blue.index()].on = world.tuning.ai.blue;
+            let at = &world.tuning.ai;
+            for (team, on, level) in [(Team::Red, at.red, at.level), (Team::Blue, at.blue, at.blue_level)] {
+                let side = &mut world.ai.sides[team.index()];
+                side.on = on;
+                side.level = level;
+            }
         }
         "skirmish" => {
             // Two squads a side in the open south-west of the middle: the

@@ -4,6 +4,7 @@
 
 Written by session 10, 2026-11-29. Read this first, then the milestone in hand.
 
+- The computer's levels (session 19, 2026-12-01, at the owner's word, "a pass on the enemies, maybe add multiple difficulty levels to choose from"): the title chooses how well the computer plays red, the Greenhorn, the Gunhand or the Desperado, and the Gunhand already beats the computer of session 18 in nine matches of ten. See "The computer's levels as built" at the end. It is on the branch `ai-levels`, made in a worktree of its own, `../clanker-rts-levels`, because another session was writing in `main`'s checkout at the same time (sides of green and yellow in `src/kinds.rs`, a new `src/modes.rs`): it is not merged, and whichever lands second has `src/ai.rs`, `src/lib.rs`, `src/scenarios.rs` and `tuning.toml` to bring together. The owner has not played any level.
 - The open items (session 16, 2026-11-30, at the owner's word, "fix all" of the long-standing problems and the small fixes):
   - Stacking: a move order goes to `control::free_spread`'s spots, those no other squad of the side stands on, holds as its post or walks to (`control::TAKEN`, 12), and recruits rally the same way; and squads of a side with no orders standing within `squads::APART` (12) of each other step apart at 12 pixels a second, their posts with them, still firing (`squads::make_room`).
   - Hold answers fire: a holding squad shot at from beyond its range by a squad within `squads.leash` plus its range of its post walks in until it can fire, stands, and walks back to its post once the attacker is gone. This changes M7's hold, which never moved. A squad of no range does not.
@@ -430,3 +431,28 @@ Open:
 - A press and release inside one display frame is not seen, on the match screen or in the game: the window samples what is down once a frame. An automated check holds a button at least a frame (0.2 s works).
 - `clanker-rts` is on Maincloud (published 2026-11-30 at the owner's word, dashboard https://spacetimedb.com/clanker-rts), and `main` is pushed. Nobody has played a match through Maincloud yet, nor the web page. A release (`git tag vN`, `git push origin vN`) needs the engine's pinned commit pushed to its repository first: on 2026-11-30 the engine was 9 commits ahead of its origin, 8cce094 among them.
 - A frame where a box was dragged and squads move has one color off the palette (`look` of `sim run`), on either seat; the commit before this change has it too. (Fixed in session 16: the box and the selection marks are the palette's gold_light, the box with no fill.)
+
+## The computer's levels as built
+
+Session 19, 2026-12-01, at the owner's word. `cargo test` (159 tests, and the five ignored) and `cargo lint` pass; `cargo sim check` over `match` 1800 frames, `match` with the Desperado against the Greenhorn 3600 and the route, and `cargo sim fuzz` of 20 runs over `match` against the Desperado pass.
+
+- Three levels, `ai::Level`: easy, the Greenhorn; normal, the Gunhand; hard, the Desperado. Each is a table of `[ai]`, `ai::LevelTuning`: its plan, `pace`, `cap`, `counter`, `outweigh`, `clear`, `attack_ratio`, `attack_at`, `retreat`, `muster`, `wave`. What every level shares stays in `[ai]`. `ai.level` is red's when a match is made and `ai.blue_level` blue's in self-play; a side keeps its own in `ai::Side.level`.
+- The title has a row "Red is a" with a button a level, for seat 0 while the computer rides for red (`hud::level_buttons`). A click on one chooses it (`Event::LevelChosen`, the `till` sound) and does not ride; any other click, or Enter, rides. The next title after a match keeps the choice. Seat 1's title has no row, and none is shown once a second player has red.
+- How a match between two computers is decided, from `match_log` of `tests/balance.rs`: by the squads lost over the claims in the first minute and a half. The side ahead then attacks and wins; `retreat`, `attack_ratio` and a later `attack_at` change almost nothing. So the levels differ in the opening and in how squads are sent to claims:
+  - `clear`: an enemy squad by a claim of its half of the map that it does not hold is a threat, met with attack orders by squads that outweigh it, and no squad is walked alone into a claim an enemy stands by (a move order does not stop to fire). This alone beat the computer of session 18 182 to 18.
+  - The opening: three pistoleros before the gunsmith beat the old plan 118 to 82, and riflemen first lost 43 to 157: pistoleros are fast, and the first on a claim holds it.
+  - `outweigh` 1.3 with `clear` won 134 to 66 over 1.0; alone, without `clear`, it lost.
+  - `counter`: on a step of its plan that recruits, the Desperado takes, of the kinds it has the buildings for, the one that does best against the enemy's squads by `ai::EDGE`, the duel table's margins, when that is `COUNTER_BY` better than the plan's. 113 to 87 alone, 157 to 43 with `outweigh`.
+  - `muster` and `wave`: the Desperado's attack gathers by the claim it holds nearest the enemy's fort (`ai::muster_point`), within `muster` pixels or for `ai.muster_steps` at most, then sets out together; squads raised since follow together once worth `wave`. Self-play shows no gain or loss from it (96 to 104): the other computer does not punish squads that arrive one at a time, and a person does, which is why it is on. It answers M5's open "its attackers trickle in".
+  - The Greenhorn does not clear, pays for a step of its plan no sooner than `pace` (600 steps) after the last, recruits no more while its army is worth `cap` (1200), and has a short plan with no shop upgrades. It is the computer of session 18 slowed.
+- As tuned, each pair over seeds 1 to 100, each seed twice, a side each (`levels_table`): the Desperado against the Gunhand 195 to 5, the Gunhand against the Greenhorn 190 to 10, the Desperado against the Greenhorn 200 to 0. Every level still burns a blue that stands still.
+- `tests/levels.rs` has the title's choice and its keeping, who may choose, the Greenhorn's pace and cap, clearing and outweighing, the counter, the muster, its waves and its end, a level beating the one below from either side, and the engine's checks over a match of two levels. `tests/balance.rs` got `levels_table` and `match_log`.
+
+Tried and dropped: keeping its dynamiters from an enemy squad its own men are by changed no match of 200, so M5's "its dynamiters blast its own men" does not come from the orders it gives; attacking sooner (1.2 times, 500) lost 47 to 153.
+
+Open:
+
+- No level has been played by a person. Self-play ranks the levels against each other, not against a player: the Desperado plays by the rules, with no more money or sight than a player has, and may still be easy for one who defends and counter-attacks. If it is, the next steps are a share more pay for it, or squads that fall back to their own before a fight they would lose.
+- The level cannot be changed in a match, and the panel does not show it.
+- Blue's lean in self-play is less with sides that clear: the Gunhand against itself is 112 to 88 for blue over seeds 1 to 100, the Desperado 110 to 90 (the computer of session 18, 56 to 24 over 40).
+- A match of two players has no computer, so no level.

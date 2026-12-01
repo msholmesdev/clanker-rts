@@ -79,6 +79,8 @@ impl Default for Tuning {
 pub enum Event {
     /// The title screen was left for play.
     Started,
+    /// Seat 0 chose how well the computer plays red, on the title.
+    LevelChosen { level: ai::Level },
     Paused,
     Resumed,
     /// The selected squads were given an order by the right button.
@@ -219,15 +221,17 @@ impl World {
         self.screen_since = self.tick;
     }
 
-    /// Back to the title, with a new match behind it, the tuning kept, and
-    /// who has played each seat.
+    /// Back to the title, with a new match behind it, the tuning kept, who
+    /// has played each seat, and red's level as the title last chose it.
     fn back_to_title(&mut self) {
         let mut tuning = self.tuning.clone();
         let start = std::mem::replace(&mut tuning.start, "title".into());
         let seed = u64::from(self.rng.u32());
         let played = self.controls.each_ref().map(|control| control.played);
+        let level = self.ai.side(Team::Red).level;
         *self = World::new(seed, tuning);
         self.tuning.start = start;
+        self.ai.sides[Team::Red.index()].level = level;
         for (control, played) in self.controls.iter_mut().zip(played) {
             control.played = played;
         }
@@ -239,8 +243,7 @@ impl World {
     fn give_way(&mut self) {
         let red = Team::Red.index();
         if self.controls[red].played && self.ai.sides[red].on {
-            self.ai.sides[red].on = false;
-            self.ai.sides[red].duties.clear();
+            self.ai.sides[red].stand_down();
         }
     }
 
@@ -398,6 +401,14 @@ impl Game for World {
         match self.screen {
             Screen::Title => {
                 point(self);
+                // Seat 0's click on a level of the title chooses it for red's
+                // computer; any other click, or `start`, rides.
+                let level = if pressed[0].mouse_left { hud::level_at(self, 0, held[0].pointer) } else { None };
+                if let Some(level) = level {
+                    self.ai.sides[Team::Red.index()].level = level;
+                    events.push(Event::LevelChosen { level });
+                }
+                let click = pressed.iter().enumerate().any(|(seat, pressed)| pressed.mouse_left && (seat != 0 || level.is_none()));
                 if start || click {
                     self.show(Screen::Play);
                     events.push(Event::Started);
@@ -597,8 +608,13 @@ impl Game for World {
                     return Err(format!("{team:?}'s computer has two duties for squad {}", duty.squad));
                 }
             }
-            if !side.duties.is_empty() && !side.on {
-                return Err(format!("{team:?}'s computer is off but has duties"));
+            if !side.on && (!side.duties.is_empty() || side.muster.is_some()) {
+                return Err(format!("{team:?}'s computer is off but has duties or a muster"));
+            }
+            if let Some(muster) = side.muster
+                && !self.terrain.open(muster.at)
+            {
+                return Err(format!("{team:?}'s computer musters at {:?}, in rock or off the map", muster.at));
             }
         }
         for claim in &self.terrain.claims {
@@ -701,6 +717,7 @@ impl Game for World {
             Event::Recruited { team, .. } if *team == me => Some("recruit"),
             Event::BuildingLost { .. } => Some("collapse"),
             Event::Bought { team, .. } if *team == me => Some("till"),
+            Event::LevelChosen { .. } if seat == 0 => Some("till"),
             Event::Improved { team, .. } if *team == me => Some("delivered"),
             Event::FortDestroyed { team } if *team == me => Some("loss"),
             Event::FortDestroyed { .. } => Some("win"),
