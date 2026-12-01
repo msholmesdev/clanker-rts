@@ -53,6 +53,37 @@ fn red_takes_claims_and_burns_a_blue_that_stands_still() {
 }
 
 #[test]
+fn red_burns_a_tower_of_blue_s_by_a_claim_it_holds_dynamiters_first() {
+    let mut world = a_match(1, false);
+    world.squads.retain(|squad| squad.team == Team::Red);
+    let claim = world.terrain.claims.iter().find(|c| c.pos == rts::view::mirror(rts::scenarios::NEAR_GOLD)).expect("red's gold").clone();
+    if let Some(c) = world.terrain.claims.iter_mut().find(|c| c.id == claim.id) {
+        c.owner = Some(Team::Red);
+    }
+    let tnt = world.spawn(Team::Red, Kind::Dynamiter, claim.pos + vec2(-10.0, 30.0));
+    let at = world.terrain.nearest_open(claim.pos + vec2(-80.0, 0.0));
+    let id = world.ids.next_id();
+    world.terrain.buildings.push(buildings::Building {
+        id,
+        team: Team::Blue,
+        kind: buildings::Kind::Tower,
+        pos: at,
+        hp: world.tuning.works.tower_hp,
+        stage: buildings::Stage::Standing,
+        claim: None,
+        bought: Vec::new(),
+        ammo: 0,
+        reload: 0,
+    });
+    to_red_thought(&mut world);
+    let burners = duties_of(&world, Team::Red, Job::Burn { building: id });
+    assert!(burners.contains(&tnt), "the dynamiters first: {burners:?}");
+    assert_eq!(world.squad(tnt).map(|s| s.orders.clone()), Some(vec![Order::Raze { building: id }]));
+    let n = run_until(&mut world, 3000, |w| !w.terrain.buildings.iter().any(|b| b.id == id));
+    assert!(n < 3000, "the tower stands after {n} steps");
+}
+
+#[test]
 fn two_computers_end_a_match_with_a_winner() {
     for seed in [1, 2] {
         let mut world = a_match(seed, true);
@@ -80,9 +111,12 @@ fn red_recruits_and_builds_by_its_plan_and_saves_for_the_next() {
             break;
         }
     }
-    // An upgrade with no claim held long enough is skipped, as it is this early.
-    let early: Vec<Step> =
-        plan.iter().copied().filter(|step| !matches!(step, Step::Build(kind) if kind.on_claim())).take(6).collect();
+    // An upgrade with no claim held long enough is skipped, as it is this early,
+    // and so are a tower with no claim held and a supply wagon with no tower.
+    let skipped = |step: &Step| {
+        matches!(step, Step::Build(kind) if kind.on_claim() || kind.field()) || *step == Step::Recruit(Kind::Supply)
+    };
+    let early: Vec<Step> = plan.iter().copied().filter(|step| !skipped(step)).take(6).collect();
     assert_eq!(done, early, "red's steps");
 
     // Short of the next step's cost, it waits for it rather than take another.

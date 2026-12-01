@@ -227,7 +227,9 @@
           "attack_at": 700.0,
           "retreat": 0.5,
           "muster": 0.0,
-          "wave": 0.0
+          "wave": 0.0,
+          "works": false,
+          "works_above": 300
         },
         "normal": {
           "plan": [
@@ -265,7 +267,9 @@
           "attack_at": 700.0,
           "retreat": 0.5,
           "muster": 0.0,
-          "wave": 0.0
+          "wave": 0.0,
+          "works": true,
+          "works_above": 300
         },
         "hard": {
           "plan": [
@@ -304,7 +308,9 @@
           "attack_at": 700.0,
           "retreat": 0.5,
           "muster": 90.0,
-          "wave": 400.0
+          "wave": 400.0,
+          "works": true,
+          "works_above": 300
         }
       },
       "mode": "duel",

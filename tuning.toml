@@ -197,7 +197,7 @@ charge_trigger = 12.0 # pixels from it a foe's man or wagon lights it
 charge_fuse = 20    # steps from lit to its blast
 charges_most = 4    # a side's at most, buried and being dug
 tower = 175         # a lookout tower, with the gunsmith: a rifle on posts, not solid, fired at and burnt as a building
-tower_steps = 900   # steps of one squad's work: 15 s
+tower_steps = 600   # steps of one squad's work: 10 s
 tower_hp = 140.0
 tower_range = 115.0 # pixels it fires at its foes' squads, only squads
 tower_damage = 3.25
@@ -226,7 +226,9 @@ muster_steps = 1500 # steps at most a muster waits for its squads before it sets
 
 # A level each. The plan: kinds to recruit and buildings to build, in order, then again (built
 # ones skipped). An upgrade goes on a claim held long enough, its step skipped when there is
-# none. A shop's upgrade is bought once its shop stands, skipped before and once bought.
+# none. A shop's upgrade is bought once its shop stands, skipped before and once bought. A
+# `tower` goes behind the claim held nearest the foe, a `supply` wagon once it has a tower; both
+# skipped without `works`.
 # Measured by self-play, `levels_table` of tests/balance.rs.
 
 [ai.easy]           # the Greenhorn: slow to spend, a small posse, no shop upgrades
@@ -241,9 +243,11 @@ attack_at = 700.0   # and this much money's worth
 retreat = 0.5       # it calls the attack off below this times the enemy's army
 muster = 0.0        # pixels within which an attack's squads gather before they set out; 0: they go as they are
 wave = 0.0          # with an attack on, those raised since follow together once worth this; 0: each as it comes
+works = false       # whether it builds field works: barricades on its claims while it has more than
+works_above = 120   # this, and its plan's `tower` and `supply` steps; it burns a foe's tower by its own whatever
 
 [ai.normal]         # the Gunhand
-plan = ["pistolero", "gunsmith", "rifleman", "pistolero", "mill", "powder_house", "rifleman", "repeaters", "dynamiter", "livery", "stockade", "gunner", "big_charges", "saloon", "rifleman", "iron_plate", "hotel", "gatling", "faro", "dynamiter", "colts", "long_throw", "fresh_horses", "doctor"]
+plan = ["pistolero", "gunsmith", "rifleman", "pistolero", "mill", "tower", "powder_house", "rifleman", "repeaters", "dynamiter", "livery", "supply", "stockade", "gunner", "big_charges", "saloon", "rifleman", "iron_plate", "hotel", "gatling", "faro", "dynamiter", "colts", "long_throw", "fresh_horses", "doctor"]
 pace = 0
 cap = 0.0
 counter = false
@@ -254,9 +258,11 @@ attack_at = 700.0
 retreat = 0.5
 muster = 0.0
 wave = 0.0
+works = true
+works_above = 120
 
 [ai.hard]           # the Desperado: pistoleros first, what beats the enemy's squads after, and its attacks together
-plan = ["pistolero", "pistolero", "pistolero", "gunsmith", "rifleman", "mill", "powder_house", "rifleman", "repeaters", "dynamiter", "livery", "stockade", "gunner", "big_charges", "saloon", "rifleman", "iron_plate", "hotel", "gatling", "faro", "dynamiter", "colts", "long_throw", "fresh_horses", "doctor"]
+plan = ["pistolero", "pistolero", "pistolero", "gunsmith", "rifleman", "mill", "tower", "powder_house", "rifleman", "repeaters", "dynamiter", "livery", "supply", "stockade", "gunner", "big_charges", "saloon", "rifleman", "iron_plate", "hotel", "gatling", "faro", "dynamiter", "colts", "long_throw", "fresh_horses", "doctor"]
 pace = 0
 cap = 0.0
 counter = true
@@ -267,3 +273,5 @@ attack_at = 700.0
 retreat = 0.5
 muster = 90.0
 wave = 400.0
+works = true
+works_above = 120

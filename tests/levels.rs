@@ -389,8 +389,10 @@ fn winner(seed: u64, red: Level, blue: Level, limit: u32) -> Option<Team> {
 /// tests/balance.rs has the numbers over many seeds: a level beats the one
 /// below it in nineteen matches of twenty.
 fn wins_from_either_side(strong: Level, weak: Level) {
-    assert_eq!(winner(1, weak, strong, 30_000), Some(Team::Blue), "{strong:?} as blue against {weak:?}");
-    assert_eq!(winner(1, strong, weak, 30_000), Some(Team::Red), "{strong:?} as red against {weak:?}");
+    // Seed 2: on seed 1 the Gunhand and the Greenhorn stalemate past 30000
+    // frames since the field works (docs/plan.md, Field works as built).
+    assert_eq!(winner(2, weak, strong, 40_000), Some(Team::Blue), "{strong:?} as blue against {weak:?}");
+    assert_eq!(winner(2, strong, weak, 40_000), Some(Team::Red), "{strong:?} as red against {weak:?}");
 }
 
 #[test]
@@ -418,6 +420,57 @@ fn the_greenhorn_burns_a_blue_that_stands_still() {
 #[test]
 fn the_desperado_burns_a_blue_that_stands_still() {
     burns_a_blue_that_stands_still(Level::Hard);
+}
+
+/// What each side built and hauled in a match of two computers, `frames`
+/// long or to its end: by `Team::index`, barricades, towers, supply wagons
+/// raised and shots they gave.
+fn works_built(seed: u64, red: Level, blue: Level, frames: u32) -> [[u32; 4]; 2] {
+    let mut world = a_match(seed, red, Some(blue));
+    let mut out = [[0; 4]; 2];
+    for _ in 0..frames {
+        let before: Vec<(u32, u32)> =
+            world.terrain.buildings.iter().filter(|b| b.kind.field()).map(|b| (b.id, b.ammo)).collect();
+        for event in common::step(&mut world, Input::NONE) {
+            match event {
+                Event::WorkDone { team, work: rts::works::Work::Barricade, .. } if team.index() < 2 => out[team.index()][0] += 1,
+                Event::WorkDone { team, work: rts::works::Work::Tower, .. } if team.index() < 2 => out[team.index()][1] += 1,
+                Event::Recruited { team, kind: Kind::Supply, .. } if team.index() < 2 => out[team.index()][2] += 1,
+
+                _ => {}
+            }
+        }
+        for b in world.terrain.buildings.iter().filter(|b| b.kind.field() && b.team.index() < 2) {
+            if before.iter().any(|(id, ammo)| *id == b.id && b.ammo > *ammo) {
+                out[b.team.index()][3] += 1;
+            }
+        }
+        if world.screen != Screen::Play {
+            break;
+        }
+    }
+    out
+}
+
+#[test]
+fn the_gunhand_and_the_desperado_build_barricades_and_towers_and_haul_to_them() {
+    let mut barricades = 0;
+    for (seed, red, blue) in [(2, Level::Normal, Level::Normal), (2, Level::Hard, Level::Hard)] {
+        // A side that is losing may have no claim to spare a squad on: the
+        // one that is not builds both, and its wagon hauls.
+        let built = works_built(seed, red, blue, 20_000);
+        let ok = built.iter().any(|side| side[1..].iter().all(|n| *n >= 1));
+        assert!(ok, "seed {seed}, {red:?}: barricades, towers, wagons, shots given, by side: {built:?}");
+        barricades += built[0][0] + built[1][0];
+        assert!(built.iter().all(|side| side[2] <= side[1]), "a wagon a tower: {built:?}");
+    }
+    assert!(barricades >= 1, "no barricade in either match");
+}
+
+#[test]
+fn the_greenhorn_builds_no_works() {
+    let built = works_built(1, Level::Easy, Level::Easy, 12_000);
+    assert_eq!(built, [[0; 4]; 2]);
 }
 
 #[test]

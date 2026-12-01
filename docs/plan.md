@@ -4,7 +4,7 @@
 
 Written by session 10, 2026-11-29. Read this first, then the milestone in hand.
 
-- **Field works** (session 20, 2026-12-01, at the owner's word, "a few things to do more than move units around"): the barricade, the buried powder charge, the lookout tower and the supply wagon, built by squads in the field. The owner's approved plan is `docs/field-works.md`, which says why, what the code was like, the design and the order of work; "Field works as built" at the end says what was built of it and what is open. In hand: see that section.
+- **Field works** (session 20, 2026-12-01, at the owner's word, "a few things to do more than move units around"): the barricade, the buried charge, the lookout tower and the supply wagon, built by squads in the field, by the owner's plan `docs/field-works.md`. All four stages are built and committed; see "Field works as built" at the end for the decisions, the numbers and what is open.
 
 - The computer's levels (session 19, 2026-12-01, at the owner's word, "a pass on the enemies, maybe add multiple difficulty levels to choose from"): the title chooses how well the computer plays red, the Greenhorn, the Gunhand or the Desperado, and the Gunhand already beats the computer of session 18 in nine matches of ten. See "The computer's levels as built" at the end. It was made on the branch `ai-levels` beside the maps of `maps` and both were merged into `main` the same day, at the owner's word; with more than two sides the level is every computer side's (red's, green's and yellow's, `World::set_level`), and the row of levels shows while the computer plays any side but blue's, "Bots are" with more than two. The owner has not played any level.
 - Maps and modes (session 19, 2026-12-01, at the owner's word, "can we add some more maps? maybe a 1v1v1 and also like a 2v2 option. allow vs bots or people"), built on branch `maps`:
@@ -465,3 +465,28 @@ Open:
 - The level cannot be changed in a match, and the panel does not show it.
 - Blue's lean in self-play is less with sides that clear: the Gunhand against itself is 112 to 88 for blue over seeds 1 to 100, the Desperado 110 to 90 (the computer of session 18, 56 to 24 over 40).
 - A match of two players has no computer, so no level.
+
+## Field works as built
+
+Session 20, 2026-12-01, by `docs/field-works.md`, in four commits: the framework and the barricade, the charge, the tower and the supply wagon, the computer. `cargo test` and `cargo lint` pass. Not yet run: `cargo test --release --test modes -- --ignored` (self-play in each mode), `cargo sim check --set start=works` and `--set start=match` (the tests run the engine's checks over the `works` start and a match of two levels). The owner has not played any of it.
+
+Decided where the doc left it open:
+
+- `Action::Site { work, x, y, queue }` is what the hand returns for the click that places a work; `act` pays for it (`works::place`). A placing click is used up even when the work does not fit.
+- The orders column is four rows 9 high, 10 apart, from row 231: STOP, THROW, the stance, WORKS. It reads at `--scale 3`.
+- The title's "Shift+right" line became WORKS; "Right click" says Shift queues.
+- A charge blast's chain: `works::chain` reads this step's `Event::Blast`s after `combat::step`; a charge reached is lit with the same fuse.
+- Tower fire is in `combat.rs` (`tower_fire`), not `works::fire`: it uses combat's `Shot`, tracers and alarm. `Event::TowerShot` plays the rifle; `TowerDry` pings the minimap. Its hit chance is `works.tower_hit_near`/`far`.
+- `buildings::most_hp` and `draw` take the whole `Tuning` (the tower's hit points are `works.tower_hp`); `buildings::by_fort` is a lot by a fort, not a claim's nor a tower.
+- The supply wagon's leg is in its order, `Order::Supply { building, home }`; `works::haul` loads and gives on multiples of the clock and turns it about. It stands within `works::HAUL_NEAR` (16) of the tower or fort.
+- The computer: builders keep their job (`Job::Build`) and are not pulled to defend, or the site is left and paid back; two squads build its tower; a tower goes behind the held claim nearest the foe that has no foe within twice `guard_claim`; one supply wagon a tower; barricades while it has more than `works_above` (120). It plants no charges.
+- `works.tower_steps` is 600, not the doc's 900: with 900, a Gunhand with works beat the Greenhorn 178 to 19, worse than with works off (190 to 10); with 600, 196 to 3.
+
+`levels_table`, 100 seeds each twice: before, 195-5, 190-10, 200-0; after, Desperado-Gunhand 195-5, Gunhand-Greenhorn 196-3 (1 no winner), Desperado-Greenhorn 195-4 (1 no winner).
+
+Open:
+
+- Seed 1, Gunhand against Greenhorn, runs past 30000 frames: the Greenhorn sits on $4000 behind its `cap` while the Gunhand's attacks stall. `tests/levels.rs` now uses seed 2 for "beats from either side"; find why.
+- Barricades are rare from the computer: its money seldom stays over `works_above`.
+- The computer plants no charges, and does not avoid a foe's (it cannot see them).
+- No person has played the works; the numbers are first guesses but `tower_steps`.
