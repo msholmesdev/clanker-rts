@@ -65,7 +65,7 @@ pub struct Combat {
     pub tnt: Tnt,
     /// By team, the clock before which no new under-fire alert is given.
     #[serde(default)]
-    pub next_alert: [u32; 2],
+    pub next_alert: [u32; crate::kinds::TEAMS],
     #[serde(default)]
     pub pings: Vec<Ping>,
 }
@@ -89,8 +89,9 @@ pub fn choose_target(squad: &Squad, squads: &[Squad], terrain: &Terrain, range: 
     if squad.moving && !squad.kind.fires_moving() || squad.men.is_empty() {
         return None;
     }
+    // A man of its side or an ally's by the spot.
     let ours = |p: Vec2| {
-        squads.iter().filter(|other| other.team == squad.team).any(|other| other.distance_to(p) < safe)
+        squads.iter().filter(|other| !terrain.foes(other.team, squad.team)).any(|other| other.distance_to(p) < safe)
     };
     let standing = |team: Team| forts.iter().find(|fort| fort.team == team && fort.hp > 0.0);
     match squad.orders.first() {
@@ -122,23 +123,25 @@ pub fn choose_target(squad: &Squad, squads: &[Squad], terrain: &Terrain, range: 
     }
     let nearest = squads
         .iter()
-        .filter(|other| other.team != squad.team && !ours(other.pos))
+        .filter(|other| terrain.foes(other.team, squad.team) && !ours(other.pos))
         .map(|other| (other.distance_to(squad.pos), other.id))
         .filter(|(d, _)| *d <= range)
         .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
         .map(|(_, id)| Target::Squad { id });
-    let enemy = squad.team.other();
     nearest
         .or_else(|| {
-            standing(enemy)
+            terrain
+                .foe_forts(squad.team)
                 .filter(|fort| fort.distance_to(squad.pos) <= range && !ours(fort.nearest(squad.pos)))
-                .map(|_| Target::Fort { team: enemy })
+                .map(|fort| (fort.distance_to(squad.pos), fort.team))
+                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+                .map(|(_, team)| Target::Fort { team })
         })
         .or_else(|| {
             terrain
                 .buildings
                 .iter()
-                .filter(|b| b.team == enemy && b.up() && !ours(b.nearest(squad.pos)))
+                .filter(|b| terrain.foes(b.team, squad.team) && b.up() && !ours(b.nearest(squad.pos)))
                 .map(|b| (b.distance_to(squad.pos), b.id))
                 .filter(|(d, _)| *d <= range)
                 .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
@@ -225,7 +228,7 @@ pub fn step(
     events: &mut Vec<Event>,
 ) {
     // Each side's squads as its shops' upgrades make them.
-    let arms = improvements::both_arms(terrain, tuning);
+    let arms = improvements::all_arms(terrain, tuning);
     combat.tracers.retain(|tracer| tracer.until > tick);
     combat.fallen.retain(|fallen| fallen.until > tick);
     combat.pings.retain(|ping| ping.until > tick);

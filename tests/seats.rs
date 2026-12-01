@@ -142,7 +142,7 @@ fn each_seat_selects_and_orders_only_its_side_s_squads() {
 #[test]
 fn seat_one_recruits_for_red_from_its_own_panel() {
     let mut world = common::world("match");
-    world.economy.money = [1000, 1000];
+    world.economy.money = [1000, 1000, 0, 0];
     let cost = rts::buildings::recruit_cost(&world, Team::Red, Kind::Pistolero);
     let button = hud::button(&world, 1, Action::Recruit { kind: Kind::Pistolero });
     assert!(button.enabled);
@@ -172,7 +172,7 @@ fn each_seat_sees_its_own_fort_money_and_end() {
     assert!(in_view(&world, 1, red_fort) && !in_view(&world, 1, blue_fort));
     assert_eq!(world.controls[1].camera, view::centered_on(view::mirror(world.controls[0].camera + vec2(240.0, 115.0))));
 
-    world.economy.money = [555, 777];
+    world.economy.money = [555, 777, 0, 0];
     let (blue, red) = (texts(&world, 0), texts(&world, 1));
     assert!(blue.iter().any(|t| t == "$555") && !blue.iter().any(|t| t == "$777"));
     assert!(red.iter().any(|t| t == "$777") && !red.iter().any(|t| t == "$555"));

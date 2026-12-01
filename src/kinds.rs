@@ -5,52 +5,70 @@
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// The sides a match can have: blue and red, the seats', and green and
+/// yellow, which only the computer plays. Which fort each has, and who is
+/// allied with whom, is the match's `Mode`.
+pub const TEAMS: usize = 4;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Team {
-    /// Seat 0, the player, on the left of the map.
+    /// Seat 0, the player.
     Blue,
-    /// Seat 1, on the right: the computer, until a person in seat 1 gives
-    /// input.
+    /// Seat 1: the computer, until a person in seat 1 gives input.
     Red,
+    /// The computer's, in a match of three or four.
+    Green,
+    Yellow,
 }
 
 impl Team {
+    pub const ALL: [Team; TEAMS] = [Team::Blue, Team::Red, Team::Green, Team::Yellow];
+
+    /// The other seat's side, blue's red and red's blue; green's yellow and
+    /// yellow's green. Only a duel's enemy: in a match of more, ask the
+    /// terrain's `foes`.
     pub fn other(self) -> Team {
         match self {
             Team::Blue => Team::Red,
             Team::Red => Team::Blue,
+            Team::Green => Team::Yellow,
+            Team::Yellow => Team::Green,
         }
     }
 
-    /// 1 for blue and -1 for red: an offset of blue's is red's negated, as
-    /// the map's twins are, so neither side's formations or rally spots lean
-    /// toward the enemy more than the other's.
+    /// 1 for blue and green and -1 for red and yellow: an offset of blue's is
+    /// red's negated, as the duel's map's twins are, so neither side's
+    /// formations or rally spots lean toward the enemy more than the other's.
     pub fn sign(self) -> f32 {
         match self {
-            Team::Blue => 1.0,
-            Team::Red => -1.0,
+            Team::Blue | Team::Green => 1.0,
+            Team::Red | Team::Yellow => -1.0,
         }
     }
 
-    /// 0 for blue and 1 for red, the index of its side in a pair and its
-    /// player's seat.
+    /// 0 for blue, 1 red, 2 green and 3 yellow: the index of its side in a
+    /// list of `TEAMS`, and for blue and red its player's seat.
     pub fn index(self) -> usize {
         match self {
             Team::Blue => 0,
             Team::Red => 1,
+            Team::Green => 2,
+            Team::Yellow => 3,
         }
     }
 
-    /// "blue" or "red".
+    /// "blue", "red", "green" or "yellow".
     pub fn name(self) -> &'static str {
         match self {
             Team::Blue => "blue",
             Team::Red => "red",
+            Team::Green => "green",
+            Team::Yellow => "yellow",
         }
     }
 
-    /// The side the player in `seat` plays: 0 blue, 1 red.
+    /// The side the player in `seat` plays: 0 blue, 1 red, in every mode.
     pub fn of_seat(seat: usize) -> Team {
         if seat == 0 { Team::Blue } else { Team::Red }
     }
@@ -60,6 +78,8 @@ impl Team {
         match self {
             Team::Blue => Color::hex(0x78a4ec),
             Team::Red => Color::hex(0xec6a5e),
+            Team::Green => Color::hex(0x98a466),
+            Team::Yellow => Color::hex(0xf2c23e),
         }
     }
 }
@@ -94,29 +114,26 @@ impl Kind {
     }
 
     pub fn sprite(self, team: Team) -> &'static str {
-        match (self, team) {
-            (Kind::Pistolero, Team::Blue) => "pistolero_blue",
-            (Kind::Pistolero, Team::Red) => "pistolero_red",
-            (Kind::Rifleman, Team::Blue) => "rifleman_blue",
-            (Kind::Rifleman, Team::Red) => "rifleman_red",
-            (Kind::Dynamiter, Team::Blue) => "dynamiter_blue",
-            (Kind::Dynamiter, Team::Red) => "dynamiter_red",
-            (Kind::Gunner, Team::Blue) => "gunner_blue",
-            (Kind::Gunner, Team::Red) => "gunner_red",
-            (Kind::Gatling, Team::Blue) => "gatling_blue",
-            (Kind::Gatling, Team::Red) => "gatling_red",
-        }
+        const NAMES: [[&str; TEAMS]; 5] = [
+            ["pistolero_blue", "pistolero_red", "pistolero_green", "pistolero_yellow"],
+            ["rifleman_blue", "rifleman_red", "rifleman_green", "rifleman_yellow"],
+            ["dynamiter_blue", "dynamiter_red", "dynamiter_green", "dynamiter_yellow"],
+            ["gunner_blue", "gunner_red", "gunner_green", "gunner_yellow"],
+            ["gatling_blue", "gatling_red", "gatling_green", "gatling_yellow"],
+        ];
+        NAMES[self as usize][team.index()]
     }
 
     /// Its picture on the panel, in the team's colors, its origin at the
     /// bottom middle: a man, or a small wagon side on.
     pub fn icon(self, team: Team) -> &'static str {
-        match (self, team) {
-            (Kind::Gunner, Team::Blue) => "icon_gunner_blue",
-            (Kind::Gunner, Team::Red) => "icon_gunner_red",
-            (Kind::Gatling, Team::Blue) => "icon_gatling_blue",
-            (Kind::Gatling, Team::Red) => "icon_gatling_red",
-            (kind, team) => kind.sprite(team),
+        const GUNNER: [&str; TEAMS] = ["icon_gunner_blue", "icon_gunner_red", "icon_gunner_green", "icon_gunner_yellow"];
+        const GATLING: [&str; TEAMS] =
+            ["icon_gatling_blue", "icon_gatling_red", "icon_gatling_green", "icon_gatling_yellow"];
+        match self {
+            Kind::Gunner => GUNNER[team.index()],
+            Kind::Gatling => GATLING[team.index()],
+            kind => kind.sprite(team),
         }
     }
 

@@ -115,8 +115,5 @@ pub fn draw(d: &mut DrawList, squads: &[Squad], selected: &[u32], tuning: &Squad
 
 /// The tag of a team's men, so `--pick` and the look line name them.
 pub fn team_tag(team: Team) -> &'static str {
-    match team {
-        Team::Blue => "blue",
-        Team::Red => "red",
-    }
+    team.name()
 }

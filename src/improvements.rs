@@ -273,9 +273,9 @@ pub fn arms(terrain: &Terrain, tuning: &Tuning, team: Team) -> SquadsTuning {
     arms
 }
 
-/// Both sides' `arms`, by `Team::index`.
-pub fn both_arms(terrain: &Terrain, tuning: &Tuning) -> [SquadsTuning; 2] {
-    [arms(terrain, tuning, Team::Blue), arms(terrain, tuning, Team::Red)]
+/// Every side's `arms`, by `Team::index`.
+pub fn all_arms(terrain: &Terrain, tuning: &Tuning) -> [SquadsTuning; crate::kinds::TEAMS] {
+    Team::ALL.map(|team| arms(terrain, tuning, team))
 }
 
 /// What `team`'s fort pays each pay, more with faro tables.

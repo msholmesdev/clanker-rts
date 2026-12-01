@@ -74,7 +74,7 @@ fn each_side_upgrades_the_middle_claim_on_its_own_lot_and_loses_it_with_the_clai
     let middle = claim_near(&world, vec2(800.0, 480.0));
     world.squads.clear();
     world.ai.sides.iter_mut().for_each(|side| side.on = false);
-    world.economy.money = [1000, 1000];
+    world.economy.money = [1000, 1000, 0, 0];
     let claim = world.terrain.claims.iter_mut().find(|c| c.id == middle).unwrap();
     claim.owner = Some(Team::Blue);
     claim.held = bt.hold_steps;

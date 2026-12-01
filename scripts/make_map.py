@@ -1,4 +1,5 @@
-"""Writes assets/world.map and assets/minimap.sprites, the map of the game.
+"""Writes assets/world.map and assets/minimap.sprites, the maps of the game:
+Twin Mesas (`world`), the duel's, then Three Forks and Four Corners at the end.
 
 Run from the repository: `python scripts/make_map.py`. Edit this script, not the
 files it writes. The map is point-symmetric: everything placed on the blue side,
@@ -308,6 +309,226 @@ for r in range(4, H - 6):
         grassy = any(grid[r + a][c + b] == "," for a in range(-1, 2) for b in range(-1, 2))
         put_both(c, r, "T" if grassy or h(c, r * 3) < 0.5 else "S")
 
+WORLD = grid
+
+# The maps of three and four forts: Three Forks and Four Corners. Each is
+# laid out from a part of it and its twins under the map's mirrors, so the
+# forts that face each other have the same ground. A fort is placed by the
+# top-left of its 6x6 cells with its four lots, and its spawn `fort_N` names
+# its place, which the game's `Mode` gives a side. A claim's lot is beside it
+# on the side of the map's middle line its half is on, west of a claim on the
+# west half, as Twin Mesas' blue claims; a claim's building is behind it, at
+# its north, and the middle claim's twin cells are in front, under its
+# tailings.
+
+
+def mirror_x(c, r, size):
+    return (W - size - c, r)
+
+
+def mirror_y(c, r, size):
+    return (c, H - size - r)
+
+
+def mirror_xy(c, r, size):
+    return (W - size - c, H - size - r)
+
+
+def build(name, mirrors, forts, claims, rocks, ridge=None):
+    """A map of forts [(key, c, r, gate_east)], claims [(kind, c, r)] and rock
+    blobs [(c, r, rx, ry)], each with its twins under `mirrors`, functions of
+    a block's top-left and size. `ridge` is (c0, c1, r0, r1), a wall of rock
+    from column c0 to the east edge between rows r0 and r1."""
+    global grid
+    grid = [["." for _ in range(W)] for _ in range(H)]
+    images = [lambda c, r, size: (c, r)] + mirrors
+
+    def twins(c, r, size=1):
+        return {m(c, r, size) for m in images}
+
+    claim_list = sorted({(kind, *t) for kind, c, r in claims for t in twins(c, r, 2)}, key=lambda k: (k[2], k[1]))
+    keep = []
+    for key, fc, fr, east in forts:
+        keep.append((fc + 3, fr + 3, 10))
+        gate = fc + 7 if east else fc - 2
+        keep.append((gate + (3 if east else -3), fr + 3, 4))
+    for kind, c, r in claim_list:
+        keep.append((c + 1, r + 1, 7))
+        lot = c - 6 if c + 1 <= W // 2 else c + 5
+        keep.append((lot + 1, r + 1, 3))
+
+    def clear(c, r):
+        return all((c - x) ** 2 + (r - y) ** 2 > rad * rad for x, y, rad in keep)
+
+    for cx, cy, rx, ry in rocks:
+        for r in range(cy - ry - 2, cy + ry + 3):
+            for c in range(cx - rx - 2, cx + rx + 3):
+                d = ((c - cx) / rx) ** 2 + ((r - cy) / ry) ** 2
+                if d <= 1.0 + 0.5 * (h(c, r) - 0.5):
+                    for tc, tr in twins(c, r):
+                        if 0 <= tc < W and 0 <= tr < H and clear(tc, tr):
+                            put(tc, tr, "#")
+    if ridge:
+        c0, c1, r0, r1 = ridge
+        for r in range(r0, r1 + 1):
+            # Ragged at its west end and its edges, the same top and bottom.
+            rr = min(r - r0, r1 - r)
+            start = c0 + int(4 * h(rr, 7)) + (3 if rr == 0 else 0)
+            for c in range(start, c1 + 1):
+                if rr == 0 and h(c, 11) < 0.3:
+                    continue
+                if clear(c, r) and clear(c, H - 1 - r):
+                    put(c, r, "#")
+                    put(c, H - 1 - r, "#")
+    for c in range(W):
+        for r in range(H):
+            edge = min(c, r, W - 1 - c, H - 1 - r)
+            if edge == 0 or (edge == 1 and h(c, r) < 0.35):
+                put(c, r, "#")
+
+    # The forts and their lots: blue's of Twin Mesas, or their twin across
+    # the fort for a gate facing west.
+    gates = []
+    for key, fc, fr, east in forts:
+        for r in range(fr, fr + 6):
+            for c in range(fc, fc + 6):
+                put(c, r, "F")
+        put(fc, fr, key)
+        for lot_key, dc, dr in LOTS:
+            dc, dr = dc - FORT_BLUE[0], dr - FORT_BLUE[1]
+            if not east:
+                dc = 3 - dc
+            if fr + 3 > H // 2:
+                dr = 3 - dr
+            for rr in range(fr + dr, fr + dr + 3):
+                for cc in range(fc + dc, fc + dc + 3):
+                    put(cc, rr, "L")
+            put(fc + dc, fr + dr, lot_key)
+        gates.append((fc + 7 if east else fc - 2, fr + 3))
+
+    for kind, c, r in claim_list:
+        put(c, r, KEYS[kind])
+        west = c + 1 <= W // 2
+        # Its building behind it; the middle claim's twin cells in front.
+        middle = (W - 2 - c, H - 2 - r) == (c, r)
+        for dc in FOOT[kind]:
+            for dr in (-2, -1):
+                put(c + dc, r + dr, "B")
+                if middle:
+                    put(W - 1 - c - dc, H - 1 - r - dr, "B")
+        lot = c - 6 if west else c + 5
+        for rr in range(r, r + 3):
+            for cc in range(lot, lot + 3):
+                assert grid[rr][cc] in ".#", (name, cc, rr, grid[rr][cc])
+                put(cc, rr, "L")
+        put(lot, r, "5")
+        # Cover: a fence in front, and one with barrels on the side away from
+        # the lot; the middle claim's fence behind, its tailings in front.
+        side = c + 5 if west else c - 4
+
+        def cover(cc, rr, ch):
+            if 0 <= cc < W and 0 <= rr < H and grid[rr][cc] == ".":
+                put(cc, rr, ch)
+
+        if middle:
+            for i in range(3):
+                cover(c - 2 + i, r - 4, "-")
+            cover(c + 1, r - 4, "o")
+        else:
+            for i in range(6):
+                cover(c - 2 + i, r + 4, "-")
+            for i in range(3):
+                cover(side, r - 2 + i, "|")
+            cover(side, r + 1, "o")
+            cover(side, r + 2, "o")
+
+    # Grass where the noise is high, the same on every twin.
+    for r in range(H):
+        for c in range(W):
+            n = 0.65 * smooth(c, r, 9, 5) + 0.35 * smooth(c, r, 4, 9)
+            if n > 0.66 and all(grid[tr][tc] == "." for tc, tr in twins(c, r)):
+                for tc, tr in twins(c, r):
+                    put(tc, tr, ",")
+
+    # Trails from each gate to the claims nearest it and the middle.
+    trail = set()
+    for gate in gates:
+        ends = sorted(claim_list, key=lambda k: (k[1] - gate[0]) ** 2 + (k[2] - gate[1]) ** 2)[:4]
+        goals = {(c + 1, r + 1) for _, c, r in ends} | {(W // 2, H // 2)}
+        for goal in sorted(goals):
+            path = search(gate, goal)
+            path = [p for p in path if (p[0] - goal[0]) ** 2 + (p[1] - goal[1]) ** 2 > 9]
+            if len(path) < 2:
+                continue
+            points = path[::5] + [path[-1]]
+            for (x, y) in catmull([(float(a), float(b)) for a, b in points]):
+                for r in range(int(y) - 2, int(y) + 3):
+                    for c in range(int(x) - 2, int(x) + 3):
+                        if (c - x) ** 2 + (r - y) ** 2 <= 1.5 * 1.5:
+                            trail.add((c, r))
+    for (c, r) in trail:
+        if 0 <= c < W and 0 <= r < H and grid[r][c] in ".,":
+            put(c, r, ":")
+
+    # Trees and saguaros, as Twin Mesas' but over the whole map.
+    plants = []
+    for r in range(4, H - 6):
+        for c in range(4, W - 4):
+            near_rock = any(grid[r + a][c + b] == "#" for a in range(-4, 5) for b in range(-4, 5))
+            if h(c * 7 + 3, r * 13 + 1) > (0.035 if near_rock else 0.008):
+                continue
+            if not clear(c, r):
+                continue
+            if any(grid[r + a][c + b] not in ".," for a in range(-2, 3) for b in range(-2, 3)):
+                continue
+            if any((c - x) ** 2 + (r - y) ** 2 < 36 for x, y in plants):
+                continue
+            plants.append((c, r))
+            grassy = any(grid[r + a][c + b] == "," for a in range(-1, 2) for b in range(-1, 2))
+            put(c, r, "T" if grassy or h(c, r * 3) < 0.5 else "S")
+
+    # Every gate reaches every claim and every other gate.
+    solid = set("#FAZEYBLT S12345")
+    start = gates[0]
+    seen = {start}
+    todo = [start]
+    while todo:
+        c, r = todo.pop()
+        for dc, dr in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            n = (c + dc, r + dr)
+            if 0 <= n[0] < W and 0 <= n[1] < H and n not in seen and grid[n[1]][n[0]] not in solid:
+                seen.add(n)
+                todo.append(n)
+    for gate in gates:
+        assert gate in seen, (name, "gate", gate)
+    for kind, c, r in claim_list:
+        assert (c, r + 1) in seen or (c, r) in seen, (name, kind, c, r)
+    return grid
+
+
+FORKS = build(
+    "forks",
+    [mirror_y],
+    [("A", 32, 57, True), ("Z", 156, 14, False), ("E", 156, 100, False)],
+    [("gold", 99, 59), ("gold", 12, 59), ("gold", 178, 32), ("water", 88, 22), ("depot", 128, 38)],
+    [
+        (60, 30, 5, 4), (74, 46, 3, 5), (110, 28, 5, 3), (46, 14, 4, 3), (100, 9, 6, 2),
+        (22, 30, 4, 6), (118, 48, 3, 3), (140, 8, 3, 2), (56, 50, 3, 2), (186, 46, 4, 2),
+    ],
+    ridge=(132, 199, 50, 69),
+)
+
+CORNERS = build(
+    "corners",
+    [mirror_x, mirror_y, mirror_xy],
+    [("A", 10, 14, True), ("Z", 184, 14, False), ("E", 10, 100, True), ("Y", 184, 100, False)],
+    [("gold", 99, 59), ("gold", 34, 30), ("water", 99, 12), ("depot", 16, 59)],
+    [
+        (52, 20, 5, 3), (70, 36, 4, 5), (42, 48, 6, 3), (86, 24, 3, 5), (24, 40, 4, 3),
+        (62, 54, 3, 2), (84, 46, 3, 3), (30, 8, 4, 2), (118, 28, 3, 4),
+    ],
+)
+
 # The look of the ground, by kind: `ground KIND KEYS TEXTURE ...` of the
 # engine's guide, "Ground". The keys are palette keys, dark to light; a key
 # written twice is drawn more.
@@ -337,7 +558,8 @@ scatter trail pebble 10 spacing 20
 scatter tree mesquite 100
 scatter saguaro saguaro 100"""
 
-HEADER = """# The map of the game. Written by scripts/make_map.py: edit that, not this.
+HEADER = """# The maps of the game: world (Twin Mesas), forks (Three Forks) and corners
+# (Four Corners). Written by scripts/make_map.py: edit that, not this.
 kind sand
 kind rock solid
 kind fort solid
@@ -365,8 +587,13 @@ ground tree {GRASS}
 ground rock {ROCK}
 
 {SCATTER}
+"""
 
-map world
+# A map's legend. A fort's spawn `fort_N` is its place, which a `Mode` gives a
+# side: Twin Mesas' west and east, Three Forks' west, north-east and
+# south-east, Four Corners' north-west, north-east, south-west and south-east.
+LEGEND = """
+map {NAME}
 cell 8 8
 at 0 0
 legend . = sand
@@ -384,8 +611,10 @@ legend 2 = lot + powder_house
 legend 3 = lot + livery
 legend 4 = lot + saloon
 legend 5 = lot + upgrade
-legend A = fort + fort_blue
-legend Z = fort + fort_red
+legend A = fort + fort_1
+legend Z = fort + fort_2
+legend E = fort + fort_3
+legend Y = fort + fort_4
 legend g = sand + gold
 legend w = sand + water
 legend d = sand + depot
@@ -394,23 +623,29 @@ legend | = sand + fence_v
 legend o = sand + barrel
 """
 
+MAPS = [("world", WORLD, "minimap"), ("forks", FORKS, "minimap_forks"), ("corners", CORNERS, "minimap_corners")]
+
 with open("assets/world.map", "w", newline="\n") as f:
     f.write(HEADER.format(SAND=SAND, TRAIL=TRAIL, GRASS=GRASS, ROCK=ROCK, SCATTER=SCATTER))
-    for row in grid:
-        f.write("".join(row) + "\n")
+    for name, rows, _ in MAPS:
+        f.write(LEGEND.format(NAME=name))
+        for row in rows:
+            f.write("".join(row) + "\n")
 
-# The minimap: one pixel for 25x25 world pixels, 64x38, the cell under each
+# The minimaps: one pixel for 25x25 world pixels, 64x38, the cell under each
 # pixel's middle. `R` rock, `O` sand, `J` trail, `a` grass, `g` rail, `o` fort ground, its lots and the claims' buildings.
-MINI = {"#": "R", "_": "g", "F": "o", "A": "o", "Z": "o", "B": "o", "L": "o", "1": "o", "2": "o", "3": "o", "4": "o", "5": "o", ":": "J", ",": "a"}
+MINI = {"#": "R", "_": "g", "F": "o", "A": "o", "Z": "o", "E": "o", "Y": "o", "B": "o", "L": "o", "1": "o", "2": "o", "3": "o", "4": "o", "5": "o", ":": "J", ",": "a"}
 with open("assets/minimap.sprites", "w", newline="\n") as f:
-    f.write("# The minimap's ground. Written by scripts/make_map.py.\n")
-    f.write("sprite minimap\n")
-    for y in range(38):
-        line = ""
-        for x in range(64):
-            c = int((x * 25 + 12) / 8)
-            r = int((y * 25 + 12) / 8)
-            line += MINI.get(grid[r][c], "O")
-        f.write(line + "\n")
+    f.write("# The minimaps' ground, a map each. Written by scripts/make_map.py.\n")
+    for name, rows, sprite in MAPS:
+        f.write(f"sprite {sprite}\n")
+        for y in range(38):
+            line = ""
+            for x in range(64):
+                c = int((x * 25 + 12) / 8)
+                r = int((y * 25 + 12) / 8)
+                line += MINI.get(rows[r][c], "O")
+            f.write(line + "\n")
+        f.write("\n")
 
-print("assets/world.map and assets/minimap.sprites written")
+print("assets/world.map and assets/minimap.sprites written: " + ", ".join(name for name, _, _ in MAPS))

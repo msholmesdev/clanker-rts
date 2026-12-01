@@ -4,6 +4,11 @@
 # `title`, or a start of src/scenarios.rs: match, skirmish, cover, path, crowd, claim, siege,
 # dynamite, wagons, base, upgrades, shops.
 start = "title"
+# The kind of match, which the title's buttons change: duel (Twin Mesas, blue against red),
+# three (Three Forks, each alone), teams (Four Corners, blue and green against red and
+# yellow), allies (Four Corners, blue and red against green and yellow), free (Four Corners,
+# each alone).
+mode = "duel"
 
 [view]
 key_speed = 300.0   # pixels a second
@@ -164,7 +169,7 @@ wagon = 3.0         # and to a wagon
 crater_for = 1200   # steps a crater stays
 
 [ai]                # the computer, in `match` and the game
-red = true          # whether it plays red, and blue too, for self-play
+red = true          # whether it plays red, green and yellow, and blue too, for self-play
 blue = false
 think_every = 30    # steps between a side's thoughts
 # The plan: kinds to recruit and buildings to build, in order, then again (built ones skipped).

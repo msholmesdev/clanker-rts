@@ -16,6 +16,7 @@ use crate::buildings::{self, Stage};
 use crate::control;
 use crate::economy;
 use crate::improvements::{self, Improvement};
+use crate::modes::Mode;
 use crate::squads::{Kind, Order, Squad, Target, Team};
 use crate::stances::Stance;
 use crate::view::{self, MINIMAP, MINIMAP_SCALE, SCREEN_H, SCREEN_W, VIEW_H};
@@ -219,19 +220,42 @@ pub fn draw(d: &mut DrawList, world: &World, seat: usize) {
                 centered(d, VIEW_H / 2.0 - 8.0, "PAUSED", GOLD);
                 centered(d, VIEW_H / 2.0 + 6.0, "Enter to ride on", TEXT);
             }
+            if !world.terrain.stands(team) {
+                // Out while the match goes on: the others fight it out.
+                d.rect(Rect::new(0.0, 14.0, SCREEN_W, 30.0), Color::rgba(26, 28, 44, 190)).tag("hud", 0);
+                centered(d, 18.0, "YOUR FORT HAS FALLEN", Color::hex(0xec6a5e));
+                centered(d, 30.0, "The fight goes on without you.", TEXT);
+            }
             crate::tooltips::draw(d, world, seat);
         }
         Screen::Won | Screen::Lost => {
             draw_panel(d, world, seat);
-            // `Won` is red's fort fallen.
-            let won = (world.screen == Screen::Won) == (team == Team::Blue);
-            draw_end(d, won, team);
+            let won = world.winner == Some(world.terrain.alliance(team));
+            draw_end(d, world, won, team);
         }
     }
 }
 
-/// The win or the loss of `team`, over the world as it was when the fort fell.
-fn draw_end(d: &mut DrawList, won: bool, team: Team) {
+/// Names joined for a line: "red", "red and yellow", "red, green and yellow".
+fn names(teams: &[Team]) -> String {
+    let names: Vec<&str> = teams.iter().map(|team| team.name()).collect();
+    match names.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.to_string(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// The win or the loss of `team`, over the world as it was when the match
+/// ended: in a duel, the other side's fort burnt, or its own.
+fn draw_end(d: &mut DrawList, world: &World, won: bool, team: Team) {
+    let terrain = &world.terrain;
+    let teams = terrain.teams();
+    let foes: Vec<Team> = teams.iter().copied().filter(|other| terrain.foes(*other, team)).collect();
+    let allies: Vec<Team> =
+        teams.iter().copied().filter(|other| *other != team && !terrain.foes(*other, team)).collect();
+    let winners: Vec<Team> =
+        teams.iter().copied().filter(|other| world.winner == Some(terrain.alliance(*other))).collect();
     d.rect(Rect::new(0.0, 0.0, SCREEN_W, VIEW_H), Color::rgba(26, 28, 44, 150)).tag("hud", 0);
     let band = if won {
         [Color::hex(0x4a2c1c), Color::hex(0xa26a16), Color::hex(0x4a2c1c)]
@@ -240,9 +264,23 @@ fn draw_end(d: &mut DrawList, won: bool, team: Team) {
     };
     d.gradient(Rect::new(0.0, 70.0, SCREEN_W, 56.0), &band).tag("hud", 0);
     let (title, line) = if won {
-        (format!("THE {} FORT BURNS", team.other().name().to_uppercase()), "The territory is yours.".to_string())
+        let title = match foes.as_slice() {
+            [foe] => format!("THE {} FORT BURNS", foe.name().to_uppercase()),
+            _ => "EVERY ENEMY FORT BURNS".to_string(),
+        };
+        let line = if allies.is_empty() {
+            "The territory is yours.".to_string()
+        } else {
+            format!("The territory is yours and {}'s.", names(&allies))
+        };
+        (title, line)
     } else {
-        ("YOUR FORT HAS FALLEN".to_string(), format!("{} holds the territory.", capital(team.other().name())))
+        let line = match winners.as_slice() {
+            [] => "The fight goes on without you.".to_string(),
+            [one] => format!("{} holds the territory.", capital(one.name())),
+            many => format!("{} hold the territory.", capital(&names(many))),
+        };
+        ("YOUR FORT HAS FALLEN".to_string(), line)
     };
     centered(d, 82.0, &title, if won { Color::hex(0xfff0a0) } else { Color::hex(0xec6a5e) });
     centered(d, 102.0, &line, TEXT);
@@ -278,7 +316,30 @@ pub const CONTROLS: [(&str, &str); 10] = [
 /// and the step from one line to the next.
 const CONTROLS_X: f32 = 24.0;
 const CONTROL_W: f32 = 144.0;
-const CONTROLS_STEP: f32 = 13.0;
+const CONTROLS_STEP: f32 = 10.0;
+
+/// The title's buttons of the kinds of match, one a `Mode`, in a row under
+/// its name.
+const MODE_Y: f32 = 62.0;
+const MODE_W: f32 = 84.0;
+const MODE_H: f32 = 13.0;
+const MODE_GAP: f32 = 6.0;
+
+/// Each mode's button on the title.
+pub fn mode_buttons() -> impl Iterator<Item = (Mode, Rect)> {
+    let n = Mode::ALL.len() as f32;
+    let left = ((SCREEN_W - n * MODE_W - (n - 1.0) * MODE_GAP) / 2.0).floor();
+    Mode::ALL
+        .into_iter()
+        .enumerate()
+        .map(move |(i, mode)| (mode, Rect::new(left + i as f32 * (MODE_W + MODE_GAP), MODE_Y, MODE_W, MODE_H)))
+}
+
+/// The mode whose title button is under a canvas pixel.
+pub fn mode_at(pointer: (i32, i32)) -> Option<Mode> {
+    let p = vec2(pointer.0 as f32 + 0.5, pointer.1 as f32 + 0.5);
+    mode_buttons().find(|(_, r)| r.contains(p)).map(|(mode, _)| mode)
+}
 
 /// The title, with who rides for red: a second player once seat 1 has given
 /// input, the computer, or no one.
@@ -295,9 +356,20 @@ fn draw_title(d: &mut DrawList, world: &World, seat: usize) {
     centered(d, 22.0, "C L A I M   J U M P E R S", GOLD);
     centered(d, 40.0, "Hold the claims. Burn their fort.", TEXT);
 
+    // The kinds of match, the one chosen lit, and what it is.
+    let mode = world.tuning.mode;
+    for (each, r) in mode_buttons() {
+        let (face, label) = if each == mode { (Color::hex(0xa26a16), Color::hex(0xfff0a0)) } else { (Color::hex(0x4a2c1c), TEXT) };
+        d.rect(r, face).tag("mode", each as u32);
+        d.rect_outline(r, PANEL_EDGE).tag("mode", each as u32);
+        let x = (r.x + (r.w - each.label().len() as f32 * 8.0) / 2.0).floor();
+        d.text(vec2(x, r.y + 3.0), each.label(), label).tag("mode", each as u32);
+    }
+    centered(d, MODE_Y + MODE_H + 4.0, mode.about(), TEXT);
+
     let rows = CONTROLS.len() as f32;
     let tall = rows * CONTROLS_STEP + 34.0;
-    let r = Rect::new(CONTROLS_X - 10.0, 66.0, SCREEN_W - 2.0 * (CONTROLS_X - 10.0), tall);
+    let r = Rect::new(CONTROLS_X - 10.0, 92.0, SCREEN_W - 2.0 * (CONTROLS_X - 10.0), tall);
     d.rect(r, Color::rgba(26, 28, 44, 220)).tag("hud", 0);
     d.rect_outline(r, PANEL_EDGE).tag("hud", 0);
     for (i, (control, action)) in CONTROLS.iter().enumerate() {
@@ -314,7 +386,8 @@ fn draw_title(d: &mut DrawList, world: &World, seat: usize) {
     }
     let riders = match seat {
         0 => format!("You ride for blue. Red: {}", red_rider(world)),
-        _ => "You ride for red, against blue".to_string(),
+        _ if world.terrain.foes(Team::Red, Team::Blue) => "You ride for red, against blue".to_string(),
+        _ => "You ride for red, beside blue".to_string(),
     };
     centered(d, VIEW_H + 24.0, &riders, DIM);
 }
@@ -400,7 +473,7 @@ fn draw_money(d: &mut DrawList, world: &World, seat: usize) {
 fn draw_minimap(d: &mut DrawList, world: &World, seat: usize) {
     let team = Team::of_seat(seat);
     d.rect(Rect::new(MINIMAP.x - 1.0, MINIMAP.y - 1.0, MINIMAP.w + 2.0, MINIMAP.h + 1.0), INK).tag("hud", 0);
-    d.sprite("minimap", MINIMAP.pos()).tag("hud", 0);
+    d.sprite(world.tuning.mode.minimap(), MINIMAP.pos()).tag("hud", 0);
     for claim in &world.terrain.claims {
         let p = view::world_to_minimap(claim.pos);
         let color = claim.owner.map_or(TEXT, Team::color);
@@ -536,8 +609,8 @@ fn taking(world: &World, squad: &Squad) -> bool {
 /// throw, is read from the state, as late as it is; where is not. On screen
 /// pixels, over everything.
 pub fn draw_cursor(d: &mut DrawList, world: &World, seat: usize, pointer: Option<(i32, i32)>) {
-    let foe = Team::of_seat(seat).other();
     let control = &world.controls[seat];
+    let team = control.team;
     let Some((x, y)) = pointer else { return };
     let p = vec2(x as f32, y as f32);
     d.camera(Vec2::ZERO);
@@ -546,7 +619,8 @@ pub fn draw_cursor(d: &mut DrawList, world: &World, seat: usize, pointer: Option
         && view::in_view((x, y))
         && {
             let at = view::to_world(control.camera, (x, y));
-            control::squad_at(&world.squads, at, foe).is_some() || control::fort_at(&world.terrain, at, foe).is_some()
+            control::foe_squad_at(&world.squads, &world.terrain, at, team).is_some()
+                || control::foe_fort_at(&world.terrain, at, team).is_some()
         };
     let aiming = world.screen == Screen::Play && control.aiming && view::in_view((x, y));
     let sprite = if aiming {

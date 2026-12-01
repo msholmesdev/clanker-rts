@@ -154,9 +154,19 @@ pub fn claim_at(terrain: &Terrain, p: Vec2, team: Team, radius: f32) -> Option<u
     terrain.claims.iter().filter(|claim| claim.owner == Some(team)).find(on).map(|claim| claim.id)
 }
 
-/// The building of `team` up under `p`, standing or going up.
+/// The building of a foe of `team` up under `p`, standing or going up.
 pub fn building_at(terrain: &Terrain, p: Vec2, team: Team) -> Option<u32> {
-    terrain.buildings.iter().find(|b| b.team == team && b.up() && b.rect().contains(p)).map(|b| b.id)
+    terrain.buildings.iter().find(|b| terrain.foes(b.team, team) && b.up() && b.rect().contains(p)).map(|b| b.id)
+}
+
+/// The topmost squad of a foe of `team` under `p`.
+pub fn foe_squad_at(squads: &[Squad], terrain: &Terrain, p: Vec2, team: Team) -> Option<u32> {
+    squads.iter().rev().find(|squad| terrain.foes(squad.team, team) && squad.hit_by(p)).map(|squad| squad.id)
+}
+
+/// The foe of `team` whose standing fort is under `p`.
+pub fn foe_fort_at(terrain: &Terrain, p: Vec2, team: Team) -> Option<Team> {
+    terrain.foe_forts(team).find(|fort| fort.rect().contains(p)).map(|fort| fort.team)
 }
 
 /// The spots `n` squads of `team` ordered to `p` together go to: `p`, then
@@ -374,10 +384,9 @@ fn order(
     if chosen.is_empty() {
         return;
     }
-    let foe = control.team.other();
-    let enemy = squad_at(squads, at, foe);
-    let fort = fort_at(terrain, at, foe);
-    let building = building_at(terrain, at, foe);
+    let enemy = foe_squad_at(squads, terrain, at, control.team);
+    let fort = foe_fort_at(terrain, at, control.team);
+    let building = building_at(terrain, at, control.team);
     let attack = enemy.is_some() || fort.is_some() || building.is_some();
     match (enemy, fort, building) {
         (Some(target), _, _) => {

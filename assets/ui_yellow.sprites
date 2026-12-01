@@ -1,0 +1,28 @@
+# Written by scripts/team_colors.py from ui.sprites' `_blue` sprites: edit that, not this.
+sprite icon_gunner_yellow
+origin 7 8
+shade topleft
+outline ramp k
+.hh.hh.hh.....
+.ss.ss.ss..HH.
+yyyyyyyyyy.hH.
+WooooooooWWhhh
+WooooooooW.hhh
+WWWWWWWWWW.h.h
+.kGk..kGk..h.h
+.GkG..GkG.....
+.kGk..kGk.....
+
+sprite icon_gatling_yellow
+origin 7 8
+shade topleft
+outline ramp k
+..............
+....GGG.......
+..GGggLLLL.HH.
+.yyyyyyyyy.hH.
+GgggggggggGhhh
+GyyyyyyyyyG.hh
+GGGGGGGGGGG.hh
+.kGk...kGk.h.h
+.GkG...GkG.h.h

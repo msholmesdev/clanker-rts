@@ -148,22 +148,16 @@ impl Kind {
     }
 
     pub fn sprite(self, team: Team) -> &'static str {
-        match (self, team) {
-            (Kind::Gunsmith, Team::Blue) => "gunsmith_blue",
-            (Kind::Gunsmith, Team::Red) => "gunsmith_red",
-            (Kind::PowderHouse, Team::Blue) => "powder_house_blue",
-            (Kind::PowderHouse, Team::Red) => "powder_house_red",
-            (Kind::Livery, Team::Blue) => "livery_blue",
-            (Kind::Livery, Team::Red) => "livery_red",
-            (Kind::Saloon, Team::Blue) => "saloon_blue",
-            (Kind::Saloon, Team::Red) => "saloon_red",
-            (Kind::Mill, Team::Blue) => "mill_blue",
-            (Kind::Mill, Team::Red) => "mill_red",
-            (Kind::Stockade, Team::Blue) => "stockade_blue",
-            (Kind::Stockade, Team::Red) => "stockade_red",
-            (Kind::Hotel, Team::Blue) => "hotel_blue",
-            (Kind::Hotel, Team::Red) => "hotel_red",
-        }
+        let names: [&'static str; crate::kinds::TEAMS] = match self {
+            Kind::Gunsmith => ["gunsmith_blue", "gunsmith_red", "gunsmith_green", "gunsmith_yellow"],
+            Kind::PowderHouse => ["powder_house_blue", "powder_house_red", "powder_house_green", "powder_house_yellow"],
+            Kind::Livery => ["livery_blue", "livery_red", "livery_green", "livery_yellow"],
+            Kind::Saloon => ["saloon_blue", "saloon_red", "saloon_green", "saloon_yellow"],
+            Kind::Mill => ["mill_blue", "mill_red", "mill_green", "mill_yellow"],
+            Kind::Stockade => ["stockade_blue", "stockade_red", "stockade_green", "stockade_yellow"],
+            Kind::Hotel => ["hotel_blue", "hotel_red", "hotel_green", "hotel_yellow"],
+        };
+        names[team.index()]
     }
 
     /// Its shadow, standing, going up or in ruins, one for both teams: a
