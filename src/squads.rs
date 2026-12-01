@@ -9,6 +9,7 @@ use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
 pub use crate::kinds::{Kind, KindTuning, SquadsTuning, Team};
+use crate::buildings::Stage;
 use crate::stances::{self, Idle, Seen, Stance};
 use crate::terrain::Terrain;
 use crate::wagons;
@@ -66,6 +67,10 @@ pub enum Order {
     /// Walk to the work's site, a barricade's on the squad's side of it, and
     /// build it, not firing, until it is made (`works`).
     Build { site: u32 },
+    /// A supply wagon only: haul shots to that tower of its alliance while it
+    /// stands, to its fort to load when `home`, back to the tower when not.
+    /// `works::step` gives and loads, and turns it about.
+    Supply { building: u32, home: bool },
 }
 
 /// What a squad fires at.
@@ -113,6 +118,9 @@ pub struct Squad {
     /// A retreating squad on its way back to its fort.
     #[serde(default)]
     pub falling_back: bool,
+    /// The shots a supply wagon carries for the towers; 0 for any other.
+    #[serde(default)]
+    pub load: u32,
 }
 
 impl Squad {
@@ -138,6 +146,7 @@ impl Squad {
             alarm: 0,
             attacker: None,
             falling_back: false,
+            load: 0,
         }
     }
 
@@ -313,6 +322,30 @@ pub fn step(squads: &mut [Squad], terrain: &Terrain, works: &Works, arms: &[Squa
                         break None;
                     }
                     break Some(to);
+                }
+                Some(Order::Supply { building: id, home }) => {
+                    let (id, home) = (*id, *home);
+                    let tower = terrain.buildings.iter().find(|b| {
+                        b.id == id && b.kind.field() && b.stage == Stage::Standing && !terrain.foes(b.team, squad.team)
+                    });
+                    let fort = terrain.forts.iter().find(|fort| fort.team == squad.team && fort.hp > 0.0);
+                    let (Some(tower), Some(fort)) = (tower, fort) else {
+                        squad.orders.remove(0);
+                        squad.path.clear();
+                        squad.path_goal = None;
+                        continue;
+                    };
+                    let (near, way) = if home {
+                        (fort.distance_to(squad.pos), fort.approach(squad.pos))
+                    } else {
+                        (tower.distance_to(squad.pos), tower.approach(squad.pos))
+                    };
+                    if near <= works::HAUL_NEAR {
+                        squad.path.clear();
+                        squad.path_goal = None;
+                        break None;
+                    }
+                    break Some(squad.path_goal.unwrap_or(way));
                 }
             }
         };

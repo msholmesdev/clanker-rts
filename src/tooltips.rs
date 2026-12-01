@@ -131,6 +131,7 @@ fn blurb(kind: squads::Kind) -> &'static str {
         squads::Kind::Dynamiter => "Throws TNT; breaks forts.",
         squads::Kind::Gunner => "Wagon; fires on the move.",
         squads::Kind::Gatling => "Wagon; slow, mows men down.",
+        squads::Kind::Supply => "Wagon; hauls shots to towers:",
     }
 }
 
@@ -139,7 +140,16 @@ fn recruit(world: &World, seat: usize, kind: squads::Kind) -> Parts {
     let kt = world.tuning.squads.of(kind);
     let cost = buildings::recruit_cost(world, team, kind);
     let body = if kind.wagon() { format!("{} hp", kt.hp) } else { format!("{} men, {} hp each", kt.men, kt.hp) };
-    let lines = vec![blurb(kind).to_string(), format!("{body}, range {}", kt.range)];
+    let lines = if kind.armed() {
+        vec![blurb(kind).to_string(), format!("{body}, range {}", kt.range)]
+    } else {
+        let wt = &world.tuning.works;
+        vec![
+            blurb(kind).to_string(),
+            "right-click your tower.".to_string(),
+            format!("{body}; {} shots, ${} each.", wt.supply_most, wt.round_cost),
+        ]
+    };
     let missing = buildings::missing(&world.terrain, team, kind);
     let money = world.economy.money(team);
     let status = if !missing.is_empty() {
@@ -183,6 +193,7 @@ fn does(world: &World, kind: Kind) -> Vec<String> {
             return vec![format!("Shots at your men here: -{cut}%."), "The claim can't be taken.".to_string()];
         }
         Kind::Hotel => &["Recruit here, as at the gate:", "select the claim, then recruit.", "Men come back by it, too."],
+        Kind::Tower => &["A lookout's rifle on posts."],
     };
     lines.iter().map(|line| line.to_string()).collect()
 }
@@ -274,6 +285,11 @@ fn work_does(world: &World, work: Work) -> Vec<String> {
             "Buried TNT, hidden from the foe:".to_string(),
             format!("blows when he comes within {}.", wt.charge_trigger),
             format!("Dynamiters dig it; {} at most.", wt.charges_most),
+        ],
+        Work::Tower => vec![
+            format!("A rifle on posts: range {},", wt.tower_range),
+            format!("{} shots, then silent until a", wt.tower_shots),
+            "supply wagon brings more.".to_string(),
         ],
     }
 }

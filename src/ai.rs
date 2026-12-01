@@ -229,8 +229,12 @@ impl Ai {
     }
 }
 
-/// What a squad is worth: its cost, by the share of its hit points left.
+/// What a squad is worth: its cost, by the share of its hit points left. A
+/// supply wagon, which does not fight, is worth nothing.
 pub fn worth(world: &World, squad: &Squad) -> f32 {
+    if !squad.kind.armed() {
+        return 0.0;
+    }
     let kt = world.tuning.squads.of(squad.kind);
     let full = kt.men as f32 * kt.hp;
     let left: f32 = squad.men.iter().map(|man| man.hp).sum();
@@ -561,13 +565,13 @@ pub const COUNTER_BY: f32 = 0.1;
 /// the plan's; or else the plan's.
 pub fn counter(world: &World, team: Team, plan: Kind) -> Kind {
     let foes: Vec<(usize, f32)> =
-        foes(world, team).map(|foe| (foe.kind as usize, worth(world, foe))).collect();
+        foes(world, team).filter(|foe| foe.kind.armed()).map(|foe| (foe.kind as usize, worth(world, foe))).collect();
     let total: f32 = foes.iter().map(|(_, worth)| worth).sum();
     if total <= 0.0 {
         return plan;
     }
     let score = |kind: Kind| foes.iter().map(|(foe, worth)| EDGE[kind as usize][*foe] * worth).sum::<f32>() / total;
-    let best = Kind::ALL
+    let best = Kind::ARMED
         .into_iter()
         .filter(|kind| buildings::unlocked(&world.terrain, team, *kind))
         .map(|kind| (score(kind), kind))

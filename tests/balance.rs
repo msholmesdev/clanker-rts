@@ -83,17 +83,17 @@ fn edge(tuning: &Tuning, a: Kind, b: Kind, seeds: u64) -> f32 {
 /// kind's mean over both sides of every pairing but its own.
 fn table(tuning: &Tuning, seeds: u64) -> String {
     let mut m = [[0.0f32; 5]; 5];
-    for (i, a) in Kind::ALL.iter().enumerate() {
-        for (j, b) in Kind::ALL.iter().enumerate() {
+    for (i, a) in Kind::ARMED.iter().enumerate() {
+        for (j, b) in Kind::ARMED.iter().enumerate() {
             m[i][j] = edge(tuning, *a, *b, seeds);
         }
     }
     let mut out = format!("margin, {BUDGET} a side, {seeds} seeds: blue a row, red a column; mean\n{:>11}", "");
-    for b in Kind::ALL {
+    for b in Kind::ARMED {
         out += &format!("{:>11}", b.name());
     }
     out += "\n";
-    for (i, a) in Kind::ALL.iter().enumerate() {
+    for (i, a) in Kind::ARMED.iter().enumerate() {
         out += &format!("{:>11}", a.name());
         for margin in m[i] {
             out += &format!("{margin:>11.2}");
@@ -348,7 +348,7 @@ fn match_log() {
                 count(|job| matches!(job, ai::Job::Muster)),
                 count(|job| matches!(job, ai::Job::Attack)),
             ];
-            let kinds: String = Kind::ALL
+            let kinds: String = Kind::ARMED
                 .iter()
                 .map(|kind| world.squads_of(team).filter(|squad| squad.kind == *kind).count().to_string())
                 .collect::<Vec<_>>()

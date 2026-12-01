@@ -8,7 +8,7 @@
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::buildings::{self, Building, BuildingsTuning, LOT, Stage};
+use crate::buildings::{self, Building, LOT, Stage};
 use crate::kinds::TEAMS;
 use crate::modes::Mode;
 use crate::squads::Team;
@@ -338,7 +338,18 @@ impl Terrain {
         };
         for (kind, pos) in lots {
             let team = nearest(pos);
-            buildings.push(Building { id: ids.next_id(), team, kind, pos, hp: 0.0, stage: Stage::Lot, claim: None, bought: Vec::new() });
+            buildings.push(Building {
+                id: ids.next_id(),
+                team,
+                kind,
+                pos,
+                hp: 0.0,
+                stage: Stage::Lot,
+                claim: None,
+                bought: Vec::new(),
+                ammo: 0,
+                reload: 0,
+            });
         }
         // Each claim's lot is the one nearest it, if one is by it; the middle
         // claim has one on each side's half, that side's.
@@ -351,7 +362,18 @@ impl Terrain {
             for pos in by {
                 let team = nearest(pos);
                 let kind = buildings::Kind::Mill;
-                buildings.push(Building { id: ids.next_id(), team, kind, pos, hp: 0.0, stage: Stage::Lot, claim: Some(claim.id), bought: Vec::new() });
+                buildings.push(Building {
+                    id: ids.next_id(),
+                    team,
+                    kind,
+                    pos,
+                    hp: 0.0,
+                    stage: Stage::Lot,
+                    claim: Some(claim.id),
+                    bought: Vec::new(),
+                    ammo: 0,
+                    reload: 0,
+                });
             }
         }
         Terrain { map, cover, claims, forts, buildings, alliances: mode.alliances() }
@@ -524,7 +546,7 @@ impl Terrain {
     /// forts, buildings and claims, and the forts and their buildings from the
     /// back, each fort drawn by what is left of its `fort_hp`. The claims are
     /// `economy`'s.
-    pub fn draw(&self, d: &mut DrawList, tick: u32, fort_hp: f32, tuning: &BuildingsTuning) {
+    pub fn draw(&self, d: &mut DrawList, tick: u32, fort_hp: f32, tuning: &crate::Tuning) {
         d.tiles(&self.map);
         for cover in &self.cover {
             d.sprite(cover.kind.sprite(), cover.pos).frame(u32::from(cover.broken())).tag("cover", cover.id);

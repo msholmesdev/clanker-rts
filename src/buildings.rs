@@ -75,6 +75,8 @@ impl BuildingsTuning {
             Kind::Mill => self.mill,
             Kind::Stockade => self.stockade,
             Kind::Hotel => self.hotel,
+            // A work of the field: its cost is `works.tower`.
+            Kind::Tower => 0,
         }
     }
 }
@@ -97,6 +99,10 @@ pub enum Kind {
     Stockade,
     /// On a claim: recruits come out of it.
     Hotel,
+    /// In the field, on no lot: the lookout tower a side's squads build
+    /// (`works`), firing at its foes while it has shots. It stands on posts:
+    /// its ground stays open.
+    Tower,
 }
 
 impl Kind {
@@ -110,6 +116,12 @@ impl Kind {
         Kind::CLAIM.contains(&self)
     }
 
+    /// Whether it stands in the field, on no lot, its ground open: the tower.
+    /// It is not one of the fort's, nor a shop, and its ruin goes.
+    pub fn field(self) -> bool {
+        self == Kind::Tower
+    }
+
     /// Its name on the panel and in the map's spawns.
     pub fn name(self) -> &'static str {
         match self {
@@ -120,6 +132,7 @@ impl Kind {
             Kind::Mill => "stamp mill",
             Kind::Stockade => "stockade",
             Kind::Hotel => "hotel",
+            Kind::Tower => "lookout tower",
         }
     }
 
@@ -144,6 +157,7 @@ impl Kind {
             Kind::Mill => "MIL",
             Kind::Stockade => "STK",
             Kind::Hotel => "HTL",
+            Kind::Tower => "TWR",
         }
     }
 
@@ -156,6 +170,7 @@ impl Kind {
             Kind::Mill => ["mill_blue", "mill_red", "mill_green", "mill_yellow"],
             Kind::Stockade => ["stockade_blue", "stockade_red", "stockade_green", "stockade_yellow"],
             Kind::Hotel => ["hotel_blue", "hotel_red", "hotel_green", "hotel_yellow"],
+            Kind::Tower => ["tower_blue", "tower_red", "tower_green", "tower_yellow"],
         };
         names[team.index()]
     }
@@ -171,6 +186,7 @@ impl Kind {
             Kind::Mill => "mill_shadow",
             Kind::Stockade => "stockade_shadow",
             Kind::Hotel => "hotel_shadow",
+            Kind::Tower => "tower_shadow",
         }
     }
 
@@ -184,6 +200,7 @@ impl Kind {
             Kind::Mill => "icon_mill",
             Kind::Stockade => "icon_stockade",
             Kind::Hotel => "icon_hotel",
+            Kind::Tower => "icon_tower",
         }
     }
 }
@@ -196,6 +213,7 @@ pub fn needs(kind: squads::Kind) -> &'static [Kind] {
         squads::Kind::Dynamiter => &[Kind::PowderHouse],
         squads::Kind::Gunner => &[Kind::Livery],
         squads::Kind::Gatling => &[Kind::Livery, Kind::Gunsmith],
+        squads::Kind::Supply => &[Kind::Livery],
     }
 }
 
@@ -230,12 +248,21 @@ pub struct Building {
     /// The upgrades bought at it, a shop by a fort; lost when it burns.
     #[serde(default)]
     pub bought: Vec<crate::improvements::Bought>,
+    /// A tower's shots left, and the steps until it can fire again.
+    #[serde(default)]
+    pub ammo: u32,
+    #[serde(default)]
+    pub reload: u32,
 }
 
+/// The side of a tower's footprint, its posts, in pixels.
+pub const TOWER_FOOT: f32 = 12.0;
+
 impl Building {
-    /// Its walls, the lot.
+    /// Its walls: the lot, or a tower's posts.
     pub fn rect(&self) -> Rect {
-        Rect::centered(self.pos, LOT, LOT)
+        let side = if self.kind.field() { TOWER_FOOT } else { LOT };
+        Rect::centered(self.pos, side, side)
     }
 
     pub fn nearest(&self, p: Vec2) -> Vec2 {
@@ -271,7 +298,13 @@ impl Building {
 
 /// `team`'s building of `kind` by its fort.
 pub fn of(terrain: &Terrain, team: Team, kind: Kind) -> Option<&Building> {
-    terrain.buildings.iter().find(|b| b.claim.is_none() && b.team == team && b.kind == kind)
+    terrain.buildings.iter().find(|b| b.claim.is_none() && !b.kind.field() && b.team == team && b.kind == kind)
+}
+
+/// Whether `building` is one of the fort's, on its lot: not on a claim, nor
+/// in the field.
+pub fn by_fort(building: &Building) -> bool {
+    building.claim.is_none() && !building.kind.field()
 }
 
 /// Whether `team` has a `kind` standing.
@@ -323,8 +356,7 @@ fn begin(world: &mut World, id: u32, team: Team, kind: Kind, events: &mut Vec<Ev
 
 /// `team`'s `kind` standing at once, at no cost: for the starts and tests.
 pub fn raise(terrain: &mut Terrain, team: Team, kind: Kind, tuning: &BuildingsTuning) {
-    if let Some(building) = terrain.buildings.iter_mut().find(|b| b.claim.is_none() && b.team == team && b.kind == kind)
-    {
+    if let Some(building) = terrain.buildings.iter_mut().find(|b| by_fort(b) && b.team == team && b.kind == kind) {
         building.stage = Stage::Standing;
         building.hp = tuning.hp;
     }
@@ -484,6 +516,8 @@ const POWDER_GAP: u32 = 4;
 /// house blowing, then those going up rise.
 pub fn step(terrain: &mut Terrain, tnt: &mut Tnt, tuning: &crate::Tuning, clock: u32, events: &mut Vec<Event>) {
     let bt = &tuning.buildings;
+    // A tower burnt last step is gone: it had no lot.
+    terrain.buildings.retain(|b| !(b.kind.field() && b.stage == Stage::Ruin));
     for building in terrain.buildings.iter_mut() {
         if building.up() && building.hp <= 0.0 {
             building.stage = Stage::Ruin;
@@ -534,14 +568,16 @@ pub fn frame(building: &Building) -> u32 {
 }
 
 /// The hit points a building would have unhurt: all of them standing, and
-/// going up, those it has gained by now.
-pub fn most_hp(building: &Building, tuning: &BuildingsTuning) -> f32 {
+/// going up, those it has gained by now. A tower's are `works.tower_hp`.
+pub fn most_hp(building: &Building, tuning: &crate::Tuning) -> f32 {
+    let bt = &tuning.buildings;
     match building.stage {
+        _ if building.kind.field() => tuning.works.tower_hp,
         Stage::Rising { left } => {
-            let done = tuning.build_steps.saturating_sub(left) as f32 / tuning.build_steps.max(1) as f32;
-            (tuning.start_hp + tuning.hp * done).min(tuning.hp)
+            let done = bt.build_steps.saturating_sub(left) as f32 / bt.build_steps.max(1) as f32;
+            (bt.start_hp + bt.hp * done).min(bt.hp)
         }
-        _ => tuning.hp,
+        _ => bt.hp,
     }
 }
 
@@ -568,14 +604,15 @@ pub fn draw_shadow(d: &mut DrawList, building: &Building) {
 }
 
 /// A building on its lot, its fires as it is hurt and its smoke as a ruin; and
-/// over it, the work done while it goes up and its hit points once hurt. Its
-/// shadow is `draw_shadow`'s.
-pub fn draw(d: &mut DrawList, building: &Building, tick: u32, tuning: &BuildingsTuning) {
+/// over it, the work done while it goes up and its hit points once hurt; over
+/// a tower, its shots under them. Its shadow is `draw_shadow`'s.
+pub fn draw(d: &mut DrawList, building: &Building, tick: u32, full: &crate::Tuning) {
+    let tuning = &full.buildings;
     let flip = flipped(building);
     let id = building.id;
     let side = if flip { -1.0 } else { 1.0 };
     d.sprite(building.kind.sprite(building.team), building.pos).frame(frame(building)).flip_x(flip).tag("building", id);
-    let top = most_hp(building, tuning);
+    let top = most_hp(building, full);
     let fires = match building.stage {
         Stage::Standing | Stage::Rising { .. } if building.hp < top / 3.0 => 2,
         Stage::Standing | Stage::Rising { .. } if building.hp < top * 2.0 / 3.0 => 1,
@@ -592,7 +629,8 @@ pub fn draw(d: &mut DrawList, building: &Building, tick: u32, tuning: &Buildings
     // Over its roof, the sprite standing 34 over the lot's middle, or over its
     // frame of timbers.
     let rising = matches!(building.stage, Stage::Rising { .. });
-    let top = (building.pos.y - if rising { 22.0 } else { 38.0 }).floor();
+    let over = if building.kind.field() { 46.0 } else if rising { 22.0 } else { 38.0 };
+    let top = (building.pos.y - over).floor();
     let x = (building.pos.x - 12.0).floor();
     let bar = |d: &mut DrawList, y: f32, share: f32, color: Color| {
         d.rect(Rect::new(x - 1.0, y - 1.0, 26.0, 4.0), Color::hex(0x1a1c2c)).tag("building_bar", id);
@@ -602,9 +640,14 @@ pub fn draw(d: &mut DrawList, building: &Building, tick: u32, tuning: &Buildings
         let done = 1.0 - left as f32 / tuning.build_steps.max(1) as f32;
         bar(d, top - 4.0, done, Color::hex(0xf2c23e));
     }
-    let hurt = building.up() && building.hp < tuning.hp && building.stage == Stage::Standing;
+    let most = most_hp(building, full);
+    let hurt = building.up() && building.hp < most && building.stage == Stage::Standing;
     if hurt {
-        bar(d, top, building.hp / tuning.hp, building.team.color());
+        bar(d, top, building.hp / most, building.team.color());
+    }
+    if building.kind.field() && building.stage == Stage::Standing {
+        let shots = building.ammo as f32 / full.works.tower_shots.max(1) as f32;
+        bar(d, top + 4.0, shots, Color::hex(0xf2c23e));
     }
     // On its roof's peak, or over the bar when it shows.
     draw_bought(d, building, if hurt { top - 6.0 } else { top });

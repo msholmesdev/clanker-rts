@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::buildings::{self, Stage};
 use crate::hud::{Action, Button};
-use crate::squads::{Order, Squad, Team};
+use crate::squads::{Kind, Order, Squad, Team};
 use crate::stances::Stance;
 use crate::economy;
 use crate::terrain::{Claim, Terrain};
@@ -139,7 +139,7 @@ pub fn fort_at(terrain: &Terrain, p: Vec2, team: Team) -> Option<Team> {
 /// Whether `p` is on `team`'s standing fort or one of its lots.
 pub fn base_at(terrain: &Terrain, p: Vec2, team: Team) -> bool {
     fort_at(terrain, p, team).is_some()
-        || terrain.buildings.iter().any(|b| b.claim.is_none() && b.team == team && b.rect().contains(p))
+        || terrain.buildings.iter().any(|b| buildings::by_fort(b) && b.team == team && b.rect().contains(p))
 }
 
 /// The kind of `team`'s shop standing by its fort under `p`: on its lot or
@@ -148,7 +148,7 @@ pub fn shop_at(terrain: &Terrain, p: Vec2, team: Team) -> Option<buildings::Kind
     terrain
         .buildings
         .iter()
-        .filter(|b| b.claim.is_none() && b.team == team && b.stage == Stage::Standing)
+        .filter(|b| buildings::by_fort(b) && b.team == team && b.stage == Stage::Standing)
         .find(|b| {
             let r = b.rect();
             Rect::new(r.x, r.y - 16.0, r.w, r.h + 16.0).contains(p)
@@ -167,6 +167,20 @@ pub fn claim_at(terrain: &Terrain, p: Vec2, team: Team, radius: f32) -> Option<u
             || terrain.buildings.iter().any(|b| b.claim == Some(claim.id) && b.rect().contains(p))
     };
     terrain.claims.iter().filter(|claim| claim.owner == Some(team)).find(on).map(|claim| claim.id)
+}
+
+/// The tower standing of `team` or an ally under `p`: on its posts or its
+/// platform over them.
+pub fn tower_at(terrain: &Terrain, p: Vec2, team: Team) -> Option<u32> {
+    terrain
+        .buildings
+        .iter()
+        .filter(|b| b.kind.field() && b.stage == Stage::Standing && !terrain.foes(b.team, team))
+        .find(|b| {
+            let r = b.rect();
+            Rect::new(r.x - 6.0, r.y - 34.0, r.w + 12.0, r.h + 34.0).contains(p)
+        })
+        .map(|b| b.id)
 }
 
 /// The building of a foe of `team` up under `p`, standing or going up.
@@ -423,9 +437,26 @@ fn order(
     let fort = foe_fort_at(terrain, at, control.team);
     let building = building_at(terrain, at, control.team);
     let attack = enemy.is_some() || fort.is_some() || building.is_some();
-    // A site of the side's, built by those that build it; the rest move.
+    // A site of the side's, built by those that build it, or a tower of its
+    // alliance, which its supply wagons haul to; the rest move.
     let site = if attack { None } else { site_at(works, at, control.team) };
+    let tower = if attack || site.is_some() { None } else { tower_at(terrain, at, control.team) };
     let mut chosen = chosen;
+    if let Some(tower) = tower {
+        let (haul, rest): (Vec<usize>, Vec<usize>) = chosen.iter().partition(|&&i| squads[i].kind == Kind::Supply);
+        for &i in &haul {
+            let home = squads[i].load == 0;
+            squads[i].order(Order::Supply { building: tower, home }, queue);
+        }
+        if !haul.is_empty() {
+            chosen = rest;
+            if chosen.is_empty() {
+                control.marker = Some(Marker { pos: at, attack: false, until: tick + MARKER_FOR });
+                events.push(Event::Ordered { squads: haul.len() as u32, attack: false });
+                return;
+            }
+        }
+    }
     if let Some(site) = site.and_then(|id| works.sites.iter().find(|s| s.id == id)) {
         let (build, rest): (Vec<usize>, Vec<usize>) = chosen.iter().partition(|&&i| site.work.built_by(squads[i].kind));
         for &i in &build {
@@ -559,7 +590,7 @@ pub fn draw_fort_mark(d: &mut DrawList, control: &Control, terrain: &Terrain) {
     let fort = terrain.fort(control.team);
     let r = fort.rect();
     d.rect_outline(Rect::new(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0), mark).tag("fort_mark", 0);
-    for building in terrain.buildings.iter().filter(|b| b.claim.is_none() && b.team == control.team) {
+    for building in terrain.buildings.iter().filter(|b| buildings::by_fort(b) && b.team == control.team) {
         let r = building.rect();
         d.rect_outline(Rect::new(r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 2.0), Color::hex(0xfff0a0))
             .tag("fort_mark", building.id);

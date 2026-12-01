@@ -13,6 +13,20 @@ WWWWWWWWWW.h.h
 .GkG..GkG.....
 .kGk..kGk.....
 
+sprite icon_supply_green
+origin 7 8
+shade topleft
+outline ramp k
+..wwwwwww.....
+.wwwwwwwLL.hh.
+.wwwwwwLLL.hH.
+.vvvvvvvvv.hhh
+WooooooooWWhhh
+WooooooooW.hhh
+WWWWWWWWWW.h.h
+.kGk..kGk..h.h
+.GkG..GkG.....
+
 sprite icon_gatling_green
 origin 7 8
 shade topleft

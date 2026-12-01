@@ -25,6 +25,11 @@ wall shows its face, standing up from where it is on the ground.
   `ClaimKind::flag`.
 - `tailings`, the middle claim's dump, a low heap on the solid cells in front
   of its ring, the twins of its mine's: the middle claim is its own twin.
+- `tower_blue`, the lookout tower a side builds in the field (`works`), 24x46,
+  its origin on the middle of its 12x12 footprint: four posts braced, a ladder,
+  a platform with the team's rail and roof, a rifleman at the rail. Frame 0
+  standing, 1 the same, 2 the ruin, 3 its pegs: `buildings::frame`. It stands
+  on posts over open ground: men walk under it.
 """
 
 import random
@@ -1149,6 +1154,97 @@ def hotel():
     return c.rows()
 
 
+# The lookout tower, 24x46: its footprint, 12x12, is x 6..17, y 34..45, the
+# origin (12, 40) on its middle; its feet on row 45.
+TW, TH = 24, 46
+TFOOT = 45
+
+
+def tower():
+    c = Canvas(TW, TH)
+    # The back posts, in shade, then the front posts and their braces.
+    for x in (6, 17):
+        for y in range(20, TFOOT - 2):
+            c.px(x, y, "W")
+    for x in (3, 20):
+        for y in range(20, TFOOT + 1):
+            c.px(x, y, "O" if x == 3 else "o")
+            c.px(x + 1, y, "W")
+    for i in range(0, 12):
+        c.px(5 + i, 23 + i, "h")
+        c.px(18 - i, 23 + i, "W")
+    for x in range(4, 20):
+        c.px(x, 34, "o")
+        c.px(x, 35, "W")
+    # The ladder up the front.
+    for y in range(18, TFOOT + 1):
+        c.px(10, y, "h")
+        c.px(13, y, "h")
+        if y % 3 == 0:
+            for x in (11, 12):
+                c.px(x, y, "J")
+    # The platform, its planks' ends lit.
+    for x in range(1, 23):
+        c.px(x, 18, "O")
+        c.px(x, 19, "o" if x % 3 else "W")
+        c.px(x, 20, "W")
+    # The lookout behind the rail: his hat and shoulders, his rifle out.
+    for (x, y, ch) in ((14, 9, "a"), (15, 9, "a"), (13, 10, "a"), (14, 10, "a"), (15, 10, "a"), (16, 10, "a"),
+                       (14, 11, "s"), (15, 11, "k"), (13, 12, "b"), (14, 12, "b"), (15, 12, "b"), (16, 12, "B")):
+        c.px(x, y, ch)
+    for i in range(7):
+        c.px(16 + i, 12 - i // 2, "G")
+    # The rail: posts, a top rail and the team's boards.
+    for y in range(12, 18):
+        for x in range(1, 23):
+            ch = "b" if y in (14, 15) else ("W" if x in (1, 11, 22) else ".")
+            if y == 12:
+                ch = "O"
+            if y == 13:
+                ch = "W" if x in (1, 11, 22) else "."
+            if y in (16, 17):
+                ch = "B" if y == 17 else "P"
+            if ch != ".":
+                c.px(x, y, ch)
+    # The roof on its corner posts, the team's, a peak over the middle.
+    for y in range(6, 12):
+        c.px(2, y, "W")
+        c.px(21, y, "W")
+    for y in range(1, 7):
+        half = 3 + (y - 1) * 2
+        for x in range(12 - half, 12 + half):
+            c.px(x, y, "B" if y == 6 else ("P" if x < 12 else "b"))
+    for x in range(0, 24):
+        c.px(x, 6, "B")
+    return c.rows()
+
+
+def tower_ruin():
+    """Charred stumps of its posts, the platform fallen across them."""
+    rng = random.Random(91)
+    c = Canvas(TW, TH)
+    for x, top in ((3, 37), (20, 39), (6, 40), (17, 41)):
+        for y in range(top, TFOOT + 1):
+            c.px(x, y, "W")
+            c.px(x + 1, y, "H")
+    for x in range(1, 23):
+        y = 40 + x // 6
+        c.px(x, y, rng.choice("oWH"))
+        c.px(x, y + 1, "W")
+    for _ in range(12):
+        c.px(rng.randrange(2, 22), rng.randrange(41, TFOOT + 1), rng.choice("HWk"))
+    return c.rows()
+
+
+def tower_pegs():
+    c = Canvas(TW, TH)
+    for x, y in ((6, 34), (17, 34), (6, TFOOT), (17, TFOOT)):
+        c.px(x, y - 2, "O")
+        c.px(x, y - 1, "o")
+        c.px(x, y, "W")
+    return c.rows()
+
+
 UPGRADES = [
     ("mill", mill, "mill"),
     ("stockade", stockade, "stockade"),
@@ -1207,6 +1303,12 @@ for i, (name, draw, kind) in enumerate(UPGRADES):
     frames = [draw(), rising(70 + i), ruin(80 + i, kind), lot()]
     fort_file += sprite(f"{name}_blue", (20, 34), frames)
     shadow_file += sprite(f"{name}_shadow", (20, 34), shadow(frames[:3]))
+fort_file.append("\n# The lookout tower a side builds in the field, 24x46, the origin on its 12x12\n")
+fort_file.append("# footprint's middle, over its shadow; frame 1 is frame 0, 3 its pegs.\n")
+standing = tower()
+tower_frames = [standing, standing, tower_ruin(), tower_pegs()]
+fort_file += sprite("tower_blue", (12, 40), tower_frames)
+shadow_file += sprite("tower_shadow", (12, 40), shadow(tower_frames[:3]))
 with open("assets/forts.sprites", "w", newline="\n") as f:
     f.writelines(fort_file)
 

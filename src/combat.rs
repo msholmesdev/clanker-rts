@@ -89,8 +89,8 @@ pub fn choose_target(squad: &Squad, squads: &[Squad], terrain: &Terrain, range: 
     if squad.moving && !squad.kind.fires_moving() || squad.men.is_empty() {
         return None;
     }
-    // Builders put their guns down.
-    if matches!(squad.orders.first(), Some(Order::Build { .. })) {
+    // Builders put their guns down, and a supply wagon has none.
+    if matches!(squad.orders.first(), Some(Order::Build { .. })) || !squad.kind.armed() {
         return None;
     }
     // A man of its side or an ally's by the spot.
@@ -350,6 +350,7 @@ pub fn step(
             events.push(Event::Shot { squad: squads[si].id, kind: squads[si].kind });
         }
     }
+    tower_fire(squads, terrain, tuning, &arms, rng, tick, combat, &mut shots, &mut fired_at, events);
     for shot in shots {
         match shot {
             Shot::Man { squad, man, damage } => {
@@ -396,6 +397,72 @@ pub fn step(
         }
     }
     squads.retain(|squad| !squad.men.is_empty());
+}
+
+/// Where a tower's shot leaves from: its lookout's rifle over the rail.
+const TOWER_MUZZLE: Vec2 = vec2(9.0, -30.0);
+
+/// The towers fire: each standing with shots, its reload done, at a random man
+/// of the nearest foe squad within `works.tower_range`, cut by his cover and
+/// his kind's `small_arms` as a man's shot is. Squads only. Its last shot pings
+/// its side's minimap.
+#[allow(clippy::too_many_arguments)]
+fn tower_fire(
+    squads: &[Squad],
+    terrain: &mut Terrain,
+    tuning: &Tuning,
+    arms: &[SquadsTuning; crate::kinds::TEAMS],
+    rng: &mut Rng,
+    tick: u32,
+    combat: &mut Combat,
+    shots: &mut Vec<Shot>,
+    fired_at: &mut Vec<(u32, u32)>,
+    events: &mut Vec<Event>,
+) {
+    let wt = &tuning.works;
+    for bi in 0..terrain.buildings.len() {
+        let tower = &terrain.buildings[bi];
+        if !tower.kind.field() || tower.stage != buildings::Stage::Standing || tower.ammo == 0 {
+            continue;
+        }
+        if tower.reload > 0 {
+            terrain.buildings[bi].reload -= 1;
+            continue;
+        }
+        let (pos, team, id) = (tower.pos, tower.team, tower.id);
+        let nearest = squads
+            .iter()
+            .filter(|squad| terrain.foes(squad.team, team) && !squad.men.is_empty())
+            .map(|squad| (squad.distance_to(pos), squad.id))
+            .filter(|(d, _)| *d <= wt.tower_range)
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let Some((_, target)) = nearest else { continue };
+        let Some(ti) = squads.iter().position(|squad| squad.id == target) else { continue };
+        let foe = &squads[ti];
+        let j = rng.index(foe.men.len());
+        let to = foe.men[j].pos;
+        let radius = tuning.economy.claim_radius;
+        let stockade = buildings::stockade_cut(terrain, foe.team, to, pos, radius, &tuning.buildings);
+        let cut = terrain.cover(to, pos, &tuning.cover).max(stockade);
+        let share = arms[foe.team.index()].of(foe.kind).small_arms;
+        let reach = (pos.distance(to) / wt.tower_range.max(1.0)).min(1.0);
+        let hit = rng.f32() < wt.tower_hit_near + (wt.tower_hit_far - wt.tower_hit_near) * reach;
+        if hit {
+            shots.push(Shot::Man { squad: target, man: j, damage: wt.tower_damage * (1.0 - cut) * share });
+        }
+        fired_at.push((target, buildings::NO_SQUAD));
+        let aim = if hit { to } else { to + vec2(rng.range_f32(-6.0, 6.0), rng.range_f32(-4.0, 4.0)) };
+        combat.tracers.push(Tracer { from: pos + TOWER_MUZZLE, to: aim + vec2(0.0, -5.0), until: tick + TRACER_FOR });
+        let reload = wt.tower_reload + rng.range_i32(0, (wt.tower_reload / 4 + 1) as i32) as u32;
+        let tower = &mut terrain.buildings[bi];
+        tower.ammo -= 1;
+        tower.reload = reload;
+        events.push(Event::TowerShot { building: id, team });
+        if tower.ammo == 0 {
+            events.push(Event::TowerDry { building: id, team });
+            combat.pings.push(Ping { pos, team, start: tick, until: tick + PING_FOR, lost: false });
+        }
+    }
 }
 
 /// Squad `id` was fired or thrown at by squad `by`: it is alarmed, knows who,

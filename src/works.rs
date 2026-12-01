@@ -13,6 +13,16 @@
 //!   is lit when a foe's man or wagon comes within `charge_trigger` of it, or
 //!   a blast reaches it, and blows `charge_fuse` steps on, hurting all in its
 //!   radius as any stick does.
+//! - The lookout tower, with the gunsmith standing, no nearer `tower_apart` to
+//!   another of its alliance: a `buildings::Building` of `Kind::Tower` once
+//!   made, which fires at its foes' squads while it has shots (`combat`), and
+//!   is fired at, blown and burnt as any building is. It stands on posts over
+//!   open ground.
+//! - The supply wagon (`Kind::Supply`) hauls shots to a tower of its alliance
+//!   on one order (`Order::Supply`): with a load it drives there and gives a
+//!   shot each `supply_give` steps to the towers within `supply_reach`; empty,
+//!   it drives home and loads a shot each `supply_load` steps for
+//!   `round_cost`, and sets out once full, or once the money runs short.
 //!
 //! Nothing a player places is solid: paths are found once an order and walked
 //! with no collision, so a solid work would strand squads.
@@ -20,7 +30,7 @@
 use engine::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::buildings::{self, NO_SQUAD};
+use crate::buildings::{self, Building, NO_SQUAD, Stage};
 use crate::squads::{Kind, Order, Squad, Team};
 use crate::terrain::{Cover, CoverKind, Terrain};
 use crate::tnt::{self, Stick};
@@ -46,6 +56,28 @@ pub struct WorksTuning {
     pub charge_trigger: f32,
     pub charge_fuse: u32,
     pub charges_most: u32,
+    /// What a lookout tower costs, its steps of work and its hit points; how
+    /// far it fires, the damage of a shot, the steps between its shots, the
+    /// shots it holds, the chance a shot hits next to it and at its range's
+    /// edge, and the pixels at least between two of an alliance.
+    pub tower: u32,
+    pub tower_steps: u32,
+    pub tower_hp: f32,
+    pub tower_range: f32,
+    pub tower_damage: f32,
+    pub tower_reload: u32,
+    pub tower_shots: u32,
+    pub tower_hit_near: f32,
+    pub tower_hit_far: f32,
+    pub tower_apart: f32,
+    /// The shots a supply wagon carries; the steps between shots given to a
+    /// tower within `supply_reach` of it, and loaded at its fort, each for
+    /// `round_cost` dollars.
+    pub supply_most: u32,
+    pub supply_give: u32,
+    pub supply_reach: f32,
+    pub supply_load: u32,
+    pub round_cost: u32,
 }
 
 impl WorksTuning {
@@ -53,6 +85,7 @@ impl WorksTuning {
         match work {
             Work::Barricade => self.barricade,
             Work::Charge => self.charge,
+            Work::Tower => self.tower,
         }
     }
 
@@ -61,6 +94,7 @@ impl WorksTuning {
         match work {
             Work::Barricade => self.barricade_steps,
             Work::Charge => self.charge_steps,
+            Work::Tower => self.tower_steps,
         }
     }
 }
@@ -72,15 +106,18 @@ pub enum Work {
     Barricade,
     /// Powder buried, hidden from the foe, lit by him.
     Charge,
+    /// A lookout tower with a rifle, fed by supply wagons.
+    Tower,
 }
 
 impl Work {
-    pub const ALL: [Work; 2] = [Work::Barricade, Work::Charge];
+    pub const ALL: [Work; 3] = [Work::Barricade, Work::Charge, Work::Tower];
 
     pub fn name(self) -> &'static str {
         match self {
             Work::Barricade => "barricade",
             Work::Charge => "charge",
+            Work::Tower => "tower",
         }
     }
 
@@ -89,6 +126,7 @@ impl Work {
         match self {
             Work::Barricade => "icon_barricade",
             Work::Charge => "icon_charge",
+            Work::Tower => "icon_tower",
         }
     }
 
@@ -106,6 +144,7 @@ impl Work {
         match self {
             Work::Barricade => None,
             Work::Charge => Some(buildings::Kind::PowderHouse),
+            Work::Tower => Some(buildings::Kind::Gunsmith),
         }
     }
 }
@@ -155,6 +194,9 @@ impl Works {
 pub const STAND: f32 = 9.0;
 /// Pixels between a barricade's pieces, a piece's length.
 pub const PIECE: f32 = 8.0;
+/// Pixels from a tower's posts, or a fort's walls, a supply wagon stands to
+/// give or load.
+pub const HAUL_NEAR: f32 = 16.0;
 
 /// The middles of a barricade's pieces about `at`, and their kind.
 pub fn pieces(at: Vec2, across: bool, n: u32) -> Vec<(Vec2, CoverKind)> {
@@ -180,6 +222,7 @@ pub fn stand(site: &Site, from: Vec2, terrain: &Terrain) -> Vec2 {
         }
         // Beside it, the way it came.
         Work::Charge => site.at + (from - site.at).normalized() * 6.0,
+        Work::Tower => site.at + (from - site.at).normalized() * 12.0,
     };
     terrain.nearest_open(spot)
 }
@@ -225,14 +268,29 @@ pub fn builders<'a>(squads: &'a [Squad], team: Team, work: Work, chosen: &'a [u3
     squads.iter().filter(move |squad| squad.team == team && chosen.contains(&squad.id) && work.built_by(squad.kind))
 }
 
-/// Whether `work` fits at `at`, laid `across`: on open ground, every piece of
-/// it, and no nearer than `works.apart` to another site, barricade or charge.
-pub fn fits(world: &World, work: Work, at: Vec2, across: bool) -> bool {
+/// Whether `team`'s `work` fits at `at`, laid `across`: on open ground, every
+/// piece of it, no nearer than `works.apart` to another site, barricade or
+/// charge, and a tower no nearer `tower_apart` to another of its alliance's.
+pub fn fits(world: &World, team: Team, work: Work, at: Vec2, across: bool) -> bool {
     let wt = &world.tuning.works;
+    let terrain = &world.terrain;
     let spots: Vec<Vec2> = match work {
         Work::Barricade => pieces(at, across, wt.barricade_pieces).into_iter().map(|(p, _)| p).collect(),
         Work::Charge => vec![at],
+        Work::Tower => {
+            let r = Rect::centered(at, buildings::TOWER_FOOT, buildings::TOWER_FOOT);
+            vec![at, r.pos(), vec2(r.right(), r.y), vec2(r.x, r.bottom()), vec2(r.right(), r.bottom())]
+        }
     };
+    if work == Work::Tower {
+        let ours = |other: Team| !terrain.foes(other, team);
+        let near = |p: Vec2| p.distance(at) < wt.tower_apart;
+        let towers = terrain.buildings.iter().filter(|b| b.kind.field() && b.up() && ours(b.team)).any(|b| near(b.pos));
+        let sites = world.works.sites.iter().filter(|s| s.work == Work::Tower && ours(s.team)).any(|s| near(s.at));
+        if towers || sites {
+            return false;
+        }
+    }
     let open = spots.iter().all(|p| world.terrain.open(*p));
     let clear = spots.iter().all(|p| {
         world.works.sites.iter().all(|site| site.at.distance(*p) >= wt.apart)
@@ -255,7 +313,7 @@ pub fn place(world: &mut World, team: Team, work: Work, at: Vec2, chosen: &[u32]
         return false;
     }
     let across = way(world, team, work, at, chosen);
-    if !fits(world, work, at, across) {
+    if !fits(world, team, work, at, across) {
         return false;
     }
     let wt = &world.tuning.works;
@@ -306,6 +364,18 @@ pub fn step(world: &mut World, events: &mut Vec<Event>) {
                 }
             }
             Work::Charge => world.works.charges.push(Charge { id: site.id, team: site.team, pos: site.at }),
+            Work::Tower => world.terrain.buildings.push(Building {
+                id: site.id,
+                team: site.team,
+                kind: buildings::Kind::Tower,
+                pos: site.at,
+                hp: wt.tower_hp,
+                stage: Stage::Standing,
+                claim: None,
+                bought: Vec::new(),
+                ammo: wt.tower_shots,
+                reload: 0,
+            }),
         }
         events.push(Event::WorkDone { site: site.id, team: site.team, work: site.work });
     }
@@ -329,6 +399,55 @@ pub fn step(world: &mut World, events: &mut Vec<Event>) {
     for site in left {
         world.economy.money[site.team.index()] += wt.cost(site.work);
         events.push(Event::WorkLeft { site: site.id, team: site.team, work: site.work });
+    }
+    haul(world, &wt);
+}
+
+/// The supply wagons' step: at home, one loads a shot each `supply_load`
+/// steps while the side has `round_cost`, and sets out once full or once it
+/// has some and the money is short; out, it gives a shot each `supply_give`
+/// steps to the tower of its alliance within `supply_reach` with the fewest,
+/// and turns home empty.
+fn haul(world: &mut World, wt: &WorksTuning) {
+    let clock = world.clock;
+    let alliances = world.terrain.alliances;
+    let reach = world.tuning.forts.reach;
+    for si in 0..world.squads.len() {
+        let squad = &world.squads[si];
+        let Some(Order::Supply { building, home }) = squad.orders.first().cloned() else { continue };
+        let (team, pos, mut load) = (squad.team, squad.pos, squad.load);
+        let turn = if home {
+            let by_fort = world.terrain.forts.iter().any(|f| f.team == team && f.hp > 0.0 && f.distance_to(pos) <= reach);
+            let money = &mut world.economy.money[team.index()];
+            if by_fort && load < wt.supply_most && *money >= wt.round_cost && clock.is_multiple_of(wt.supply_load.max(1)) {
+                *money -= wt.round_cost;
+                load += 1;
+            }
+            load >= wt.supply_most || by_fort && load > 0 && *money < wt.round_cost
+        } else {
+            if load > 0 && clock.is_multiple_of(wt.supply_give.max(1)) {
+                let ours = |b: &Building| alliances[b.team.index()] == alliances[team.index()];
+                let tower = world
+                    .terrain
+                    .buildings
+                    .iter_mut()
+                    .filter(|b| b.kind.field() && b.stage == Stage::Standing && ours(b) && b.ammo < wt.tower_shots)
+                    .filter(|b| b.distance_to(pos) <= wt.supply_reach)
+                    .min_by_key(|b| (b.ammo, b.id));
+                if let Some(tower) = tower {
+                    tower.ammo += 1;
+                    load -= 1;
+                }
+            }
+            load == 0
+        };
+        let squad = &mut world.squads[si];
+        squad.load = load;
+        if turn {
+            squad.orders[0] = Order::Supply { building, home: !home };
+            squad.path.clear();
+            squad.path_goal = None;
+        }
     }
 }
 
@@ -416,6 +535,7 @@ pub fn draw_sites(d: &mut DrawList, works: &Works, tuning: &WorksTuning) {
                 (site.at - way, site.at + way)
             }
             Work::Charge => (site.at - vec2(3.0, 0.0), site.at + vec2(3.0, 0.0)),
+            Work::Tower => (site.at - vec2(6.0, 0.0), site.at + vec2(6.0, 0.0)),
         };
         let (lo, hi) = (vec2(lo.x.floor(), lo.y.floor()), vec2(hi.x.floor(), hi.y.floor()));
         // A dotted line between two pegs.
@@ -440,7 +560,8 @@ pub fn draw_placing(d: &mut DrawList, world: &World, seat: usize) {
     let control = &world.controls[seat];
     let (Some(work), Some(at)) = (control.placing, control.pointer_world()) else { return };
     let across = way(world, control.team, work, at, &control.selected);
-    let color = if fits(world, work, at, across) { Color::hex(0xfff0a0) } else { Color::hex(0xec6a5e) };
+    let fit = fits(world, control.team, work, at, across);
+    let color = if fit { Color::hex(0xfff0a0) } else { Color::hex(0xec6a5e) };
     match work {
         Work::Barricade => {
             for (p, kind) in pieces(at, across, world.tuning.works.barricade_pieces) {
@@ -453,6 +574,12 @@ pub fn draw_placing(d: &mut DrawList, world: &World, seat: usize) {
         Work::Charge => {
             d.rect(Rect::new(at.x.floor() - 1.0, at.y.floor(), 3.0, 1.0), color).tag("hud", 4);
             tnt::draw_reach(d, at, world.tuning.tnt.radius, world.tick);
+        }
+        // Its posts, and the reach of its rifle.
+        Work::Tower => {
+            let r = Rect::centered(vec2(at.x.floor(), at.y.floor()), buildings::TOWER_FOOT, buildings::TOWER_FOOT);
+            d.rect_outline(r, color).tag("hud", 4);
+            tnt::draw_reach(d, at, world.tuning.works.tower_range, world.tick);
         }
     }
 }

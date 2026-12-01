@@ -97,10 +97,16 @@ pub enum Kind {
     Gunner,
     /// A wagon with a Gatling gun, slow and tough, its burst strong against men.
     Gatling,
+    /// A wagon of rounds for the lookout towers (`works`): no gun.
+    Supply,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [Kind::Pistolero, Kind::Rifleman, Kind::Dynamiter, Kind::Gunner, Kind::Gatling];
+    pub const ALL: [Kind; 6] =
+        [Kind::Pistolero, Kind::Rifleman, Kind::Dynamiter, Kind::Gunner, Kind::Gatling, Kind::Supply];
+    /// The kinds that fight: the recruit row, the computer's counters and the
+    /// duels of `tests/balance.rs`.
+    pub const ARMED: [Kind; 5] = [Kind::Pistolero, Kind::Rifleman, Kind::Dynamiter, Kind::Gunner, Kind::Gatling];
 
     /// Its name on the panel.
     pub fn name(self) -> &'static str {
@@ -110,16 +116,18 @@ impl Kind {
             Kind::Dynamiter => "Dynamiters",
             Kind::Gunner => "Gun wagon",
             Kind::Gatling => "Gatling",
+            Kind::Supply => "Supply wagon",
         }
     }
 
     pub fn sprite(self, team: Team) -> &'static str {
-        const NAMES: [[&str; TEAMS]; 5] = [
+        const NAMES: [[&str; TEAMS]; 6] = [
             ["pistolero_blue", "pistolero_red", "pistolero_green", "pistolero_yellow"],
             ["rifleman_blue", "rifleman_red", "rifleman_green", "rifleman_yellow"],
             ["dynamiter_blue", "dynamiter_red", "dynamiter_green", "dynamiter_yellow"],
             ["gunner_blue", "gunner_red", "gunner_green", "gunner_yellow"],
             ["gatling_blue", "gatling_red", "gatling_green", "gatling_yellow"],
+            ["supply_blue", "supply_red", "supply_green", "supply_yellow"],
         ];
         NAMES[self as usize][team.index()]
     }
@@ -130,11 +138,19 @@ impl Kind {
         const GUNNER: [&str; TEAMS] = ["icon_gunner_blue", "icon_gunner_red", "icon_gunner_green", "icon_gunner_yellow"];
         const GATLING: [&str; TEAMS] =
             ["icon_gatling_blue", "icon_gatling_red", "icon_gatling_green", "icon_gatling_yellow"];
+        const SUPPLY: [&str; TEAMS] = ["icon_supply_blue", "icon_supply_red", "icon_supply_green", "icon_supply_yellow"];
         match self {
             Kind::Gunner => GUNNER[team.index()],
             Kind::Gatling => GATLING[team.index()],
+            Kind::Supply => SUPPLY[team.index()],
             kind => kind.sprite(team),
         }
+    }
+
+    /// Whether it fights: every kind but the supply wagon. One that does not
+    /// takes no claim, is worth nothing to the computer, and fires at nothing.
+    pub fn armed(self) -> bool {
+        self != Kind::Supply
     }
 
     /// Whether its men throw TNT rather than fire.
@@ -144,7 +160,7 @@ impl Kind {
 
     /// Whether it is a wagon, a squad of one.
     pub fn wagon(self) -> bool {
-        matches!(self, Kind::Gunner | Kind::Gatling)
+        matches!(self, Kind::Gunner | Kind::Gatling | Kind::Supply)
     }
 
     /// Whether it fires while it walks or rolls: only the gun wagon does.
@@ -219,6 +235,7 @@ pub struct SquadsTuning {
     pub dynamiter: KindTuning,
     pub gunner: KindTuning,
     pub gatling: KindTuning,
+    pub supply: KindTuning,
 }
 
 impl SquadsTuning {
@@ -229,6 +246,7 @@ impl SquadsTuning {
             Kind::Dynamiter => &self.dynamiter,
             Kind::Gunner => &self.gunner,
             Kind::Gatling => &self.gatling,
+            Kind::Supply => &self.supply,
         }
     }
 
@@ -239,6 +257,7 @@ impl SquadsTuning {
             Kind::Dynamiter => &mut self.dynamiter,
             Kind::Gunner => &mut self.gunner,
             Kind::Gatling => &mut self.gatling,
+            Kind::Supply => &mut self.supply,
         }
     }
 }

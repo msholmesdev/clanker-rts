@@ -234,8 +234,10 @@ pub fn build(world: &mut World, name: &str) {
             // The field works, in the open of the skirmish: blue's shops stand
             // and it has $1000; its pistoleros, riflemen and dynamiters stand
             // west of the middle, a barricade built in front of the riflemen,
-            // another's site half done and a charge buried east of them. Red's
-            // riflemen stand 170 east, out of range.
+            // another's site half done, a charge buried east of them and a
+            // tower behind them, half its shots gone, a supply wagon on its
+            // way to it from the fort. Red's riflemen stand 170 east, out of
+            // range.
             let bt = world.tuning.buildings.clone();
             for kind in buildings::Kind::FORT {
                 buildings::raise(&mut world.terrain, Team::Blue, kind, &bt);
@@ -267,6 +269,26 @@ pub fn build(world: &mut World, name: &str) {
             // A charge buried between them, which red does not see.
             let id = world.ids.next_id();
             world.works.charges.push(works::Charge { id, team: Team::Blue, pos: at + vec2(30.0, 10.0) });
+            // A tower north-west of them with half its shots, and a supply
+            // wagon by blue's fort sent to it.
+            let id = world.ids.next_id();
+            world.terrain.buildings.push(buildings::Building {
+                id,
+                team: Team::Blue,
+                kind: buildings::Kind::Tower,
+                pos: at + vec2(-90.0, -20.0),
+                hp: wt.tower_hp,
+                stage: Stage::Standing,
+                claim: None,
+                bought: Vec::new(),
+                ammo: wt.tower_shots / 2,
+                reload: 0,
+            });
+            let gate = world.terrain.fort(Team::Blue).gate();
+            let wagon = world.spawn(Team::Blue, Kind::Supply, gate + vec2(30.0, 0.0));
+            if let Some(squad) = world.squads.iter_mut().find(|squad| squad.id == wagon) {
+                squad.order(crate::squads::Order::Supply { building: id, home: false }, false);
+            }
             world.spawn(Team::Red, Kind::Rifleman, at + vec2(120.0, 10.0));
             world.controls[0].camera = view::centered_on(at + vec2(20.0, 0.0));
         }

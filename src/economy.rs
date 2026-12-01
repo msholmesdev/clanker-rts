@@ -139,9 +139,12 @@ pub fn step(
             claim.held = claim.held.saturating_add(1);
         }
         // The sides on it, and their alliances.
+        // Only squads that fight hold ground: a supply wagon takes no claim.
         let here: Vec<Team> = Team::ALL
             .into_iter()
-            .filter(|team| squads.iter().any(|squad| squad.team == *team && inside(claim, squad.pos, et.claim_radius)))
+            .filter(|team| {
+                squads.iter().any(|squad| squad.team == *team && squad.kind.armed() && inside(claim, squad.pos, et.claim_radius))
+            })
             .collect();
         let mut sides: Vec<u8> = here.iter().map(|team| terrain_alliances[team.index()]).collect();
         sides.dedup();

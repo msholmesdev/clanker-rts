@@ -16,6 +16,9 @@ gallop), 4 firing, 5 the wreck, the horses gone.
 - `gatling_blue`: a wagon plated in steel with the team's stripe, the gun on
   its mount behind a shield, its barrels out over the horses, its brass
   hopper, and the gunner behind it.
+- `supply_blue`: a wagon under a canvas cover on its hoops, the team's stripe
+  along it, crates of rounds at its tail and the driver with the reins. It
+  carries no gun: its frame 4 is its frame 0.
 """
 
 W, H = 44, 24
@@ -222,6 +225,38 @@ def gatling(frame):
     return c.rows()
 
 
+def supply(frame):
+    c = Canvas()
+    if frame == 5:
+        return wreck(c, "O", "J")
+    horses(c, 0 if frame == 4 else frame)
+    # The driver on his seat, the reins to the horses.
+    for x in range(17, 24):
+        c.px(x, 9, "W")
+    man(c, 19, 1, reins=True)
+    for x in range(23, 39):
+        c.px(x, 6 + (x - 23) // 5, "W")
+    # The canvas over its hoops, lit from the top left, the team's stripe.
+    for x in range(1, 19):
+        top = 3 if 3 <= x <= 15 else 4 if 2 <= x <= 16 else 6
+        for y in range(top, 11):
+            ch = "w" if (x < 9 or y < 6) else "L"
+            if y == top:
+                ch = "w"
+            if x in (5, 10, 15):
+                ch = "g"
+            c.px(x, y, ch)
+        c.px(x, 8, "b")
+        c.px(x, 9, "B")
+    # Crates of rounds at its tail.
+    c.art(0, 6, ["Oo", "oW", "Oo", "oW"])
+    bed(c, "o", "O", "W")
+    for x in range(3, 24, 5):
+        c.px(x, 15, "W")
+    wheels(c, 0 if frame == 4 else frame)
+    return c.rows()
+
+
 def wreck(c, wood, light):
     """The bed broken and burnt where it fell, a wheel off, the horses gone."""
     import random
@@ -250,7 +285,7 @@ out = [
     "# run scripts/team_colors.py. Seen from the side, facing right; flipped to face\n",
     "# left. Frames as a man's: 0 still, 1 to 3 rolling, 4 firing, 5 the wreck.\n",
 ]
-for name, make in (("gunner_blue", gunner), ("gatling_blue", gatling)):
+for name, make in (("gunner_blue", gunner), ("gatling_blue", gatling), ("supply_blue", supply)):
     out.append(f"\nsprite {name}\norigin 22 17\noutline ramp k\n")
     for f in range(6):
         if f:

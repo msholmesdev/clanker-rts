@@ -126,7 +126,7 @@ pub fn buttons(world: &World, seat: usize) -> Vec<Button> {
         (label, Some(kind.icon(team)), Action::Recruit { kind }, missing.is_empty() && money >= cost)
     };
     let row: Vec<(String, Option<&'static str>, Action, bool)> = if control.works_page {
-        Work::ALL
+        let mut row: Vec<_> = Work::ALL
             .iter()
             .map(|&work| {
                 let cost = world.tuning.works.cost(work);
@@ -135,9 +135,11 @@ pub fn buttons(world: &World, seat: usize) -> Vec<Button> {
                 let label = lacks.map_or_else(|| cost.to_string(), |need| need.short().to_string());
                 (label, Some(work.icon()), Action::Place { work }, enabled)
             })
-            .collect()
+            .collect();
+        row.push(recruit(Kind::Supply));
+        row
     } else {
-        Kind::ALL.iter().map(|&kind| recruit(kind)).collect()
+        Kind::ARMED.iter().map(|&kind| recruit(kind)).collect()
     };
     let mut list: Vec<Button> = row
         .into_iter()
@@ -648,6 +650,7 @@ fn draw_selection(d: &mut DrawList, world: &World, seat: usize) {
         [squad] => {
             let kt = world.tuning.squads.of(squad.kind);
             d.text(vec2(x, y), squad.kind.name(), TEXT).tag("hud", 0);
+            let most = world.tuning.works.supply_most;
             let men = if squad.kind.wagon() {
                 format!("{}/{} hp", squad.men[0].hp.ceil(), kt.hp)
             } else {
@@ -656,6 +659,9 @@ fn draw_selection(d: &mut DrawList, world: &World, seat: usize) {
             d.text(vec2(x, y + 11.0), men, DIM).tag("hud", 0);
             let throws = squad.kind.throws();
             let what = match (squad.orders.first(), squad.target) {
+                (Some(Order::Supply { home: true, .. }), _) => &format!("loading {}/{most}", squad.load),
+                (Some(Order::Supply { .. }), _) => &format!("hauling {}/{most}", squad.load),
+                (None, _) if squad.kind == Kind::Supply => &format!("{}/{most} shots", squad.load),
                 (Some(Order::Build { .. }), _) => "building",
                 (_, Some(Target::Fort { .. })) if throws => "blasting fort",
                 (_, Some(Target::Fort { .. })) => "firing at fort",

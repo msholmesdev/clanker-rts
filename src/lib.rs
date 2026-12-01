@@ -139,6 +139,10 @@ pub enum Event {
     WorkLeft { site: u32, team: Team, work: works::Work },
     /// A buried charge of the side was lit, by a foe over it or a blast.
     ChargeSprung { charge: u32, team: Team },
+    /// A tower of the side fired a shot.
+    TowerShot { building: u32, team: Team },
+    /// It fired its last: it is silent until a supply wagon brings more.
+    TowerDry { building: u32, team: Team },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -398,7 +402,12 @@ impl World {
     /// A full squad standing about `pos`; its id.
     pub fn spawn(&mut self, team: Team, kind: Kind, pos: Vec2) -> u32 {
         let id = self.ids.next_id();
-        self.squads.push(Squad::new(id, team, kind, pos, &self.tuning.squads));
+        let mut squad = Squad::new(id, team, kind, pos, &self.tuning.squads);
+        // A supply wagon comes out loaded.
+        if kind == Kind::Supply {
+            squad.load = self.tuning.works.supply_most;
+        }
+        self.squads.push(squad);
         id
     }
 }
@@ -663,7 +672,7 @@ impl Game for World {
         let control = &self.controls[seat];
         d.clear(Color::hex(0x1a1c2c));
         d.camera(control.camera);
-        self.terrain.draw(d, self.tick, self.tuning.forts.hp, &self.tuning.buildings);
+        self.terrain.draw(d, self.tick, self.tuning.forts.hp, &self.tuning);
         economy::draw_claims(d, &self.terrain, &self.tuning, self.tick);
         works::draw_sites(d, &self.works, &self.tuning.works);
         works::draw_charges(d, &self.works, &self.terrain, control.team);
@@ -765,6 +774,12 @@ impl Game for World {
                 {
                     return Err(format!("squad {} has an order to build site {site}, no site of its side it builds", squad.id));
                 }
+                if matches!(order, Order::Supply { .. }) && squad.kind != Kind::Supply {
+                    return Err(format!("squad {} of {:?} has an order to haul", squad.id, squad.kind));
+                }
+            }
+            if squad.load > wt.supply_most || squad.kind != Kind::Supply && squad.load > 0 {
+                return Err(format!("squad {} of {:?} carries {} shots", squad.id, squad.kind, squad.load));
             }
         }
         // Timed by the clock of play.
@@ -827,23 +842,29 @@ impl Game for World {
         }
         let bt = &self.tuning.buildings;
         for building in &self.terrain.buildings {
+            let full = if building.kind.field() { self.tuning.works.tower_hp } else { bt.hp };
             let ok = match building.stage {
                 buildings::Stage::Lot | buildings::Stage::Ruin => building.hp == 0.0,
-                buildings::Stage::Rising { left } => left > 0 && left <= bt.build_steps && building.hp <= bt.hp,
-                buildings::Stage::Standing => (0.0..=bt.hp).contains(&building.hp),
+                buildings::Stage::Rising { left } => {
+                    !building.kind.field() && left > 0 && left <= bt.build_steps && building.hp <= bt.hp
+                }
+                buildings::Stage::Standing => (0.0..=full).contains(&building.hp),
             };
             if !ok {
                 return Err(format!(
-                    "{:?}'s {} is {:?} with {} hit points, of {}",
+                    "{:?}'s {} is {:?} with {} hit points, of {full}",
                     building.team,
                     building.kind.name(),
                     building.stage,
                     building.hp,
-                    bt.hp
                 ));
             }
-            if self.terrain.open(building.pos) {
-                return Err(format!("{:?}'s {} stands on open ground", building.team, building.kind.name()));
+            // A tower stands on posts over open ground; the rest on solid lots.
+            if self.terrain.open(building.pos) != building.kind.field() {
+                return Err(format!("{:?}'s {} stands on the wrong ground", building.team, building.kind.name()));
+            }
+            if building.ammo > self.tuning.works.tower_shots || !building.kind.field() && building.ammo + building.reload > 0 {
+                return Err(format!("{:?}'s {} has {} shots", building.team, building.kind.name(), building.ammo));
             }
             let on_claim = building.kind.on_claim();
             if building.claim.is_some() != on_claim {
@@ -913,6 +934,7 @@ impl Game for World {
             Event::Shot { kind: Kind::Rifleman, .. } => Some("rifle"),
             Event::Shot { kind: Kind::Gunner, .. } => Some("gunner"),
             Event::Shot { kind: Kind::Gatling, .. } => Some("gatling"),
+            Event::TowerShot { .. } => Some("rifle"),
             Event::Blast { .. } => Some("blast"),
             Event::ClaimTaken { .. } => Some("claim"),
             Event::UnderFire { team, .. } if *team == me => Some("ricochet"),
@@ -932,7 +954,7 @@ impl Game for World {
     fn goals(&self, goals: &mut Goals) {
         goals.reach("claim_taken", self.terrain.claims.iter().any(|claim| claim.owner == Some(Team::Blue)));
         goals.reach("recruited", self.squads_of(Team::Blue).count() > 3);
-        goals.reach("built", self.terrain.buildings.iter().any(|b| b.claim.is_none() && b.team == Team::Blue && b.up()));
+        goals.reach("built", self.terrain.buildings.iter().any(|b| buildings::by_fort(b) && b.team == Team::Blue && b.up()));
         goals.reach("upgraded", self.terrain.buildings.iter().any(|b| b.claim.is_some() && b.team == Team::Blue && b.up()));
         goals.reach("improved", improvements::has(&self.terrain, Team::Blue, improvements::Improvement::Repeaters));
         goals.reach("won", self.screen == Screen::Won);
