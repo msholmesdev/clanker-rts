@@ -468,7 +468,7 @@ Open:
 
 ## Field works as built
 
-Session 20, 2026-12-01, by `docs/field-works.md`, in four commits: the framework and the barricade, the charge, the tower and the supply wagon, the computer. `cargo test` and `cargo lint` pass. Not yet run: `cargo test --release --test modes -- --ignored` (self-play in each mode), `cargo sim check --set start=works` and `--set start=match` (the tests run the engine's checks over the `works` start and a match of two levels). The owner has not played any of it.
+Session 20, 2026-12-01, by `docs/field-works.md`, in four commits: the framework and the barricade, the charge, the tower and the supply wagon, the computer. `cargo test` and `cargo lint` pass. Also passing (session 20, after the limit): `cargo test --release --test modes -- --ignored`, self-play in each mode, 12 matches all decided; `cargo sim check` 1800 frames over `works` and `match`, and 9000 over `match` with `ai.blue=true`, in which both sides build a tower and it fires. The owner has not played any of it.
 
 Decided where the doc left it open:
 
