@@ -13,6 +13,7 @@ Written by session 10, 2026-11-29. Read this first, then the milestone in hand.
   - Self-play, seeds 1 to 60: blue 42, red 18, the median match 11778 frames (session 13 had blue 139, red 101 over 240 seeds). With `economy.train_steps=1` it is blue 33, red 26, so the training is most of the new lean to blue; why is not found yet (both minds recruit on the same thought, and the doors train alike). The owner has not played any of it.
 
 - Multiplayer (session 14, 2026-11-29, at the owner's word, "multiplayer was added to the clanker engine, can you implement it"): two players over the engine's lockstep (A97), seat 0 blue and seat 1 red, each with its own camera, selection, groups, panel, tooltips and sounds. Red's computer plays red until seat 1 gives any input, then gives it over for good. See "Multiplayer as built" at the end, which says how to play a match. Played by two windows on this machine through a local server, untouched by a person: no desync; the owner has not played a match.
+  - A database of its own (session 17, 2026-11-30, from the engine's A119): `Game::SERVER` names Maincloud and the database `clanker-rts`. Published to a local server only; publishing to Maincloud (`cargo ship module`, after `spacetime login`) and pushing `main` wait for the owner's yes. The shipped player and the web page still have no matches (the engine's work, not this game's), so an export for testers is one against the computer until the engine has them.
 
 - **M9, claim upgrades**, is done (see "M9 as built" at the end): every milestone the owner has asked for is built. Next is what the owner finds when they play, and the open items of M9.
 - Shop upgrades (session 12, 2026-11-29, at the owner's word, "upgrades to each shop we unlock"): see "Shop upgrades as built" at the end. Two a building by the fort, bought with the shop selected (a click on it), coming in 10 s, lost when the shop burns. The owner has not played them; the costs and numbers are first guesses.
@@ -398,8 +399,10 @@ Session 14, 2026-11-29, at the owner's word, from the engine's A97 (lockstep thr
 To play a match, on one machine or two (the guide's "Multiplayer" has the rest):
 
 1. `spacetime start --listen-addr 127.0.0.1:3000`, in a terminal of its own; for another machine, an address it can reach.
-2. Once, and after the engine's module changes: `spacetime publish --server local --module-path ../clanker-engine/crates/net/module --yes clanker-lockstep`.
+2. Once, and after the engine's module changes: `cargo ship module --server http://127.0.0.1:3000`, which publishes the engine's lockstep module as the database `clanker-rts` (`Game::SERVER`).
 3. Blue: `cargo play --connect http://127.0.0.1:3000`, which prints the match's number. Red: `cargo play --connect http://127.0.0.1:3000 --join N --out out/live2`. Both must run the same build: the match carries the maker's seed and tuning.
+
+On Maincloud, once the owner has run `cargo ship module` there (it wants `spacetime login`, and puts a public database `clanker-rts` on their account): `cargo play --connect`, with no address, and `cargo play --connect --join N`. Publish it again with the build the players get whenever the engine's module changes; `cargo ship module` refuses a module that would break clients already out unless given `--break-clients`.
 
 Decided:
 
@@ -413,12 +416,14 @@ Decided:
 - Each seat hears its own sounds (session 15, 2026-11-30, from the engine's A106, `Game::sound_seat`): both hear the guns, the blasts and a claim taken; a side's men under fire, its hammers and its recruits only its seat; a fort's fall is the loss for its side's seat and the win for the other's. `sound` is seat 0's, as before. The window of a match plays its own seat's, and `sim run --seat 1 --events all` writes red's. The engine is pinned at b96b68b, past A106; CI finds it once the engine's commit is pushed.
 - `tools/Cargo.toml` turns on `play`'s `net` feature, off in the browser build, where the SDK would need its `browser` feature; the engine is pinned at c616277, past A97.
 - `tests/seats.rs`: red's computer until seat 1's input and none after; a match with seat 1 empty the same as one of one player; each seat selecting and ordering only its side's squads, both on one step; seat 1 recruiting for red from its panel; each seat's camera, money and end; either seat pausing; and the engine's determinism and restore checks over a match of two tracks.
-- Played on this machine on 2026-11-29: a local server, `clanker-lockstep` published, two `play` windows in match 4, seats 0 and 1, about 45 s on the title with no input and no desync; seat 1's session file replays under `sim run --from` with its hashes matching.
+- Played on this machine on 2026-11-29: a local server, `clanker-lockstep` published, two `play` windows in match 4, seats 0 and 1, about 45 s on the title with no input and no desync; seat 1's session file replays under `sim run --from` with its hashes matching. Again on 2026-11-30 in the game's own database: `cargo ship module --server http://127.0.0.1:3000` made `clanker-rts`, and two windows joined match 1 as seats 0 and 1.
+- A database of its own (engine's A119, session 17): `const SERVER` in `impl Game` is Maincloud and `clanker-rts`, so the game's module is published, changed and emptied apart from every other game's. `tests/rts.rs` checks the name is one SpacetimeDB takes. The engine is pinned at 015556d.
 
 Open:
 
 - No person has played a match of two: the two windows above stood on the title. The owner should play one, on one machine first.
 - There is no fog: each side sees all of the other's, as against the computer.
 - A seat that drops stalls the match (the engine's A97 leaves it so); the game has no way to hand a dropped side back to its computer, and no chat or ready check on the title: either seat's click starts the match.
-- Not in the browser: the shipped web page and the `player` have no `--connect`.
+- Not shipped: the shipped player and the web page have no matches; only `cargo play` connects. That is the engine's to build, and it will read the same `Game::SERVER`; do not build it here. Until then an export is for testers who play the computer.
+- `clanker-rts` is not yet on Maincloud, and `main` not pushed: both are the owner's yes.
 - A frame where a box was dragged and squads move has one color off the palette (`look` of `sim run`), on either seat; the commit before this change has it too. (Fixed in session 16: the box and the selection marks are the palette's gold_light, the box with no fill.)

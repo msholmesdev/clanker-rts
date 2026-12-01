@@ -62,6 +62,14 @@ fn a_skirmish_passes_the_determinism_restore_and_per_step_checks() {
 }
 
 #[test]
+fn matches_are_played_in_the_game_s_own_database() {
+    let server = World::SERVER.expect("the game names its server");
+    assert_eq!(server.database, "clanker-rts");
+    assert!(Server::database_name_ok(server.database));
+    assert!(server.uri.starts_with("https://"));
+}
+
+#[test]
 fn shots_play_their_kind_s_sound() {
     use rts::squads::Kind;
     assert_eq!(World::sound(&Event::Shot { squad: 0, kind: Kind::Pistolero }), Some("pistol"));

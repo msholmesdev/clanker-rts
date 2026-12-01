@@ -320,6 +320,14 @@ impl Game for World {
     /// Blue and red. Seat 1 holds nothing in a game of one player, and red's
     /// computer plays it.
     const PLAYERS: u32 = SEATS as u32;
+    /// Where a match of two is played: the game's own database (the engine's
+    /// A119). `cargo ship module` publishes the lockstep module to it, and
+    /// `cargo play --connect URI` plays in the database of this name on another
+    /// server, as a local one.
+    const SERVER: Option<Server> = Some(Server {
+        uri: "https://maincloud.spacetimedb.com",
+        database: "clanker-rts",
+    });
 
     type Tuning = Tuning;
     type Event = Event;
