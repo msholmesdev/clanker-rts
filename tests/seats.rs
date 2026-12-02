@@ -292,7 +292,7 @@ fn each_seat_hears_the_battle_and_only_its_own_side_s_news() {
     let red = Team::Red;
     let hear = |event: Event| [World::sound_seat(&event, 0), World::sound_seat(&event, 1)];
     // Both hear the guns, the blasts and a claim taken.
-    assert_eq!(hear(Event::Shot { squad: 1, kind: Kind::Rifleman }), [Some("rifle"); 2]);
+    assert_eq!(hear(Event::Shot { squad: 1, kind: Kind::Rifleman, x: 0, y: 0 }), [Some("rifle"); 2]);
     assert_eq!(hear(Event::Blast { team: red, x: 0, y: 0 }), [Some("blast"); 2]);
     assert_eq!(hear(Event::ClaimTaken { claim: 1, team: red }), [Some("claim"); 2]);
     // A side's own news, its seat alone.
@@ -308,5 +308,43 @@ fn each_seat_hears_the_battle_and_only_its_own_side_s_news() {
     // Seat 0's are the game's sounds of one player.
     for event in [Event::FortDestroyed { team: red }, Event::UnderFire { squad: 1, team: red, x: 0, y: 0 }] {
         assert_eq!(World::sound(&event), World::sound_seat(&event, 0));
+    }
+}
+
+/// The engine's A113: a seat hears the guns and the blasts from the middle
+/// of its view, quieter the farther they are and to their side, and the
+/// news wherever it looks.
+#[test]
+fn each_seat_hears_the_guns_from_its_own_view() {
+    use engine::sound::{Heard, heard_by};
+    let world = common::world("match");
+    let ear = |seat: usize| world.controls[seat].camera + vec2(SCREEN_W / 2.0, VIEW_H / 2.0);
+    assert_eq!(World::ear(&world, 0), Some((ear(0).x, ear(0).y)));
+    assert_eq!(World::HEARING, 720.0);
+    let shot = |p: Vec2| Event::Shot { squad: 1, kind: Kind::Rifleman, x: p.x as i32, y: p.y as i32 };
+
+    // In the middle of blue's view: as loud as it is, in both ears.
+    let middle = vec2(ear(0).x.round(), ear(0).y.round());
+    let here = shot(middle);
+    let heard = heard_by(&world, &here, 0);
+    assert!(heard.level > 0.999 && heard.pan.abs() < 0.01, "{heard:?}");
+    // At the right edge of the view: a quarter quieter, half to the right.
+    let edge = heard_by(&world, &shot(middle + vec2(240.0, 0.0)), 0);
+    assert!((edge.level - 20.0 / 27.0).abs() < 1e-3 && (edge.pan - 0.5).abs() < 1e-3, "{edge:?}");
+    // By blue's fort, red at its own across the map hears nothing of it.
+    assert!(ear(0).distance(ear(1)) > World::HEARING, "{:?} {:?}", ear(0), ear(1));
+    assert_eq!(heard_by(&world, &here, 1).level, 0.0);
+    // A tower and a blast are placed too; the news is not.
+    let red = Team::Red;
+    let tower = Event::TowerShot { building: 1, team: red, x: 0, y: 0 };
+    assert_eq!(World::sound_at(&tower), Some((0.0, 0.0)));
+    assert_eq!(World::sound_at(&Event::Blast { team: red, x: 5, y: 6 }), Some((5.0, 6.0)));
+    for news in [
+        Event::ClaimTaken { claim: 1, team: red },
+        Event::UnderFire { squad: 1, team: red, x: 0, y: 0 },
+        Event::FortDestroyed { team: red },
+    ] {
+        assert_eq!(World::sound_at(&news), None, "{news:?}");
+        assert_eq!(heard_by(&world, &news, 1), Heard::MIDDLE);
     }
 }

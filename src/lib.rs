@@ -94,8 +94,8 @@ pub enum Event {
     Resumed,
     /// The selected squads were given an order by the right button.
     Ordered { squads: u32, attack: bool },
-    /// A man of the squad fired.
-    Shot { squad: u32, kind: Kind },
+    /// A man of the squad fired, from x, y.
+    Shot { squad: u32, kind: Kind, x: i32, y: i32 },
     /// A dynamiter of the squad threw a stick.
     Thrown { squad: u32 },
     /// A stick thrown by the team blew, at x, y.
@@ -139,8 +139,8 @@ pub enum Event {
     WorkLeft { site: u32, team: Team, work: works::Work },
     /// A buried charge of the side was lit, by a foe over it or a blast.
     ChargeSprung { charge: u32, team: Team },
-    /// A tower of the side fired a shot.
-    TowerShot { building: u32, team: Team },
+    /// A tower of the side fired a shot, from x, y.
+    TowerShot { building: u32, team: Team, x: i32, y: i32 },
     /// It fired its last: it is silent until a supply wagon brings more.
     TowerDry { building: u32, team: Team },
 }
@@ -949,6 +949,26 @@ impl Game for World {
             Event::FortDestroyed { .. } => Some("win"),
             _ => None,
         }
+    }
+
+    /// The guns and the blasts are where they were (the engine's A113): a
+    /// seat hears a fight quieter the farther it is from its view, silent
+    /// past `HEARING`, and to the side it is on. The news (a claim, a
+    /// building lost, men under fire, the hammers, the end) has no place: a
+    /// seat hears it wherever it looks.
+    fn sound_at(event: &Event) -> Option<(f32, f32)> {
+        match *event {
+            Event::Shot { x, y, .. } | Event::TowerShot { x, y, .. } | Event::Blast { x, y, .. } => {
+                Some((x as f32, y as f32))
+            }
+            _ => None,
+        }
+    }
+
+    /// A seat hears from the middle of its view of the world.
+    fn ear(&self, seat: u32) -> Option<(f32, f32)> {
+        let middle = self.controls.get(seat as usize)?.camera + vec2(view::SCREEN_W / 2.0, view::VIEW_H / 2.0);
+        Some((middle.x, middle.y))
     }
 
     fn goals(&self, goals: &mut Goals) {

@@ -72,8 +72,8 @@ fn matches_are_played_in_the_game_s_own_database() {
 #[test]
 fn shots_play_their_kind_s_sound() {
     use rts::squads::Kind;
-    assert_eq!(World::sound(&Event::Shot { squad: 0, kind: Kind::Pistolero }), Some("pistol"));
-    assert_eq!(World::sound(&Event::Shot { squad: 0, kind: Kind::Rifleman }), Some("rifle"));
+    assert_eq!(World::sound(&Event::Shot { squad: 0, kind: Kind::Pistolero, x: 0, y: 0 }), Some("pistol"));
+    assert_eq!(World::sound(&Event::Shot { squad: 0, kind: Kind::Rifleman, x: 0, y: 0 }), Some("rifle"));
 }
 
 #[test]

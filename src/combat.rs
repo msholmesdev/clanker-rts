@@ -347,7 +347,8 @@ pub fn step(
                 to: aim_at + vec2(0.0, -5.0),
                 until: tick + TRACER_FOR,
             });
-            events.push(Event::Shot { squad: squads[si].id, kind: squads[si].kind });
+            let (x, y) = (from.x.round() as i32, from.y.round() as i32);
+            events.push(Event::Shot { squad: squads[si].id, kind: squads[si].kind, x, y });
         }
     }
     tower_fire(squads, terrain, tuning, &arms, rng, tick, combat, &mut shots, &mut fired_at, events);
@@ -457,7 +458,7 @@ fn tower_fire(
         let tower = &mut terrain.buildings[bi];
         tower.ammo -= 1;
         tower.reload = reload;
-        events.push(Event::TowerShot { building: id, team });
+        events.push(Event::TowerShot { building: id, team, x: pos.x.round() as i32, y: pos.y.round() as i32 });
         if tower.ammo == 0 {
             events.push(Event::TowerDry { building: id, team });
             combat.pings.push(Ping { pos, team, start: tick, until: tick + PING_FOR, lost: false });
