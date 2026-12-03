@@ -39,5 +39,10 @@ play = { workspace = true, features = ["direct"] }
 sim.workspace = true
 ship.workspace = true
 
+# For `examples/match-check.rs`, a real match over iroh on this machine.
+[dev-dependencies]
+engine.workspace = true
+net.workspace = true
+
 [lints]
 workspace = true
