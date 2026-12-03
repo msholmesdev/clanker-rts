@@ -7,6 +7,7 @@ Claim Jumpers, a real-time strategy game in the Old West, on Clanker Engine, a 2
 - Clanker Engine, at `../clanker-engine`, used by path. Its guide, `../clanker-engine/docs/guide.md`, is how to make a game with it: read it first. The reference docs it links, and the source of its crates, are there too. Nothing else in that repository is about making a game.
 - `cargo sim`, `cargo play` and `cargo ship`, the engine's tools for this game, in `tools/`.
 - `Cargo.toml` pins the engine's commit in `[workspace.metadata.engine] rev`, and `.github/workflows/ship.yml` builds the game on GitHub for Windows, Linux and the browser from it.
+- `NOTES.md` is what changed for the players, which each release carries and the launcher and the games page show: a draft under `# Next`, then each release's notes, newest first. The guide's "Release notes" has its shape.
 - Rust 1.99.0, pinned by `rust-toolchain.toml`.
 - No other crates in the game: a test fails if `[dependencies]` holds anything but `engine` and `serde`.
 
@@ -57,6 +58,7 @@ Claim Jumpers, a real-time strategy game in the Old West, on Clanker Engine, a 2
 - Write tests with the code. A feature without a headless test is not finished.
 - Keep tool output short by default, because it lands in an agent's context. Write full dumps to files.
 - `cargo test` and `cargo lint` both pass when the work is done.
+- A change a player would notice adds its line under `# Next` in `NOTES.md`, in the player's words, in the commit that makes it. Before a release is tagged, `cargo ship notes TAG` makes the draft that tag's notes: commit it, then tag.
 
 ## Environment
 
