@@ -541,7 +541,8 @@ impl Game for World {
         }
         self.tick += 1;
         for (control, input) in self.controls.iter_mut().zip(&held) {
-            control.played |= *input != Input::NONE;
+            // A seat away (the engine's A134: no one plays it) is no person.
+            control.played |= *input != Input::NONE && !input.away;
         }
         self.give_way();
         let pressed: Vec<Input> =

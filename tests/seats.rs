@@ -1,4 +1,4 @@
-//! Two seats (A97's lockstep): seat 0 plays blue and seat 1 red, each with its
+//! Two seats (the engine's A128, rollback): seat 0 plays blue and seat 1 red, each with its
 //! own camera, selection, panel and previous input. Red's computer plays red
 //! until seat 1 gives any input, and then gives it over. Each seat hears its
 //! own side's news, and its own win or loss.
@@ -77,6 +77,13 @@ fn red_s_computer_plays_until_seat_one_gives_input_then_gives_it_over() {
         assert!(texts(&world, 0).iter().any(|t| t == level.name()), "no {level:?} on blue's title");
         assert!(!texts(&world, 1).iter().any(|t| t == level.name()), "{level:?} on red's title");
     }
+
+    // A seat the engine says no one plays (`Input::AWAY`, A134) is no person.
+    for _ in 0..30 {
+        step2(&mut world, Input::NONE, Input::AWAY);
+    }
+    assert!(!world.controls[1].played);
+    assert!(world.ai.side(Team::Red).on);
 
     // Seat 1's pointer over its window is enough.
     as_seat(&mut world, 1, common::at((100, 100)));
