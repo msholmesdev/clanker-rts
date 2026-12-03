@@ -62,11 +62,10 @@ fn a_skirmish_passes_the_determinism_restore_and_per_step_checks() {
 }
 
 #[test]
-fn matches_are_played_in_the_game_s_own_database() {
-    let server = World::SERVER.expect("the game names its server");
-    assert_eq!(server.database, "clanker-rts");
-    assert!(Server::database_name_ok(server.database));
-    assert!(server.uri.starts_with("https://"));
+fn matches_are_rollback_and_found_in_the_hub() {
+    // A rollback game names no server: the hub holds its matches (engine A140).
+    assert!(World::SERVER.is_none());
+    assert_eq!(World::NETCODE, Netcode::Rollback);
 }
 
 #[test]

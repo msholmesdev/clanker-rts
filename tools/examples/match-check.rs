@@ -12,8 +12,9 @@
 //! play on to one hash again. The match's numbers, as F3 shows them, are
 //! printed, and each player's `match.txt` is written to `out/match-check`.
 //!
-//! First `spacetime start --listen-addr 127.0.0.1:3000` and
-//! `cargo ship module --server http://127.0.0.1:3000`; then
+//! First `spacetime start --listen-addr 127.0.0.1:3000` and, in the engine,
+//! `cargo ship hub --server http://127.0.0.1:3000`, where the matches are
+//! (the engine's A140); then
 //! `cargo run --release -p tools --example match-check`. Flags: `--uri URI`,
 //! `--frames N` (600). Exit code 1 when the check fails.
 
@@ -50,7 +51,7 @@ fn now() -> u64 {
 /// player to player on this machine, and whose match log goes to `log`.
 fn player(uri: &str, seed: u64, token: String, log: &str) -> Result<Player<World>, String> {
     let uri = uri.to_string();
-    let database = World::SERVER.ok_or("the RTS names no server")?.database;
+    let database = net::HUB_DATABASE;
     let open: OpenLobby = Box::new(move |given: &str| {
         Box::new(net::DirectLobby::open(&uri, database, World::NAME, Some(given), net::Reach::Local))
     });
