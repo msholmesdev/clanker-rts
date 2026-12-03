@@ -4,7 +4,46 @@ mod common;
 
 use common::{ids, run_until};
 use engine::prelude::*;
+use rts::modes::Mode;
 use rts::squads::{APART, Kind, Order, Team, slot};
+use rts::{Tuning, World};
+
+/// The cells of the walk down the engine's distance field from `goal`, from
+/// `start` left out: what `Terrain::way` gives without the field.
+fn field_walk(map: &Map, start: Cell, goal: Cell) -> Option<Vec<Cell>> {
+    let field = map.distance_field(&[goal], &map.open_kinds(), Neighbors::Eight);
+    field.distance(start)?;
+    let mut cells = Vec::new();
+    let mut cell = start;
+    while let Some(next) = field.step_from(cell) {
+        cells.push(next);
+        cell = next;
+    }
+    Some(cells)
+}
+
+#[test]
+fn a_way_is_the_walk_down_the_engines_distance_field_cell_for_cell() {
+    let mut rng = Rng::new(7);
+    for mode in Mode::ALL {
+        let world = World::new(1, Tuning { start: "match".into(), mode, ..Tuning::default() });
+        let map = &world.terrain.map;
+        let (width, height) = (map.width(), map.height());
+        let mut found = 0;
+        for _ in 0..150 {
+            let mut cell = || Cell::new(rng.range_i32(0, width as i32) as u32, rng.range_i32(0, height as i32) as u32);
+            let (start, goal) = (cell(), cell());
+            let want = field_walk(map, start, goal);
+            found += usize::from(want.is_some());
+            assert_eq!(world.terrain.way(start, goal), want, "{mode:?} from {start:?} to {goal:?}");
+        }
+        // Solid cells, the start or the goal, and cells off the way are in it too.
+        assert!(found > 50, "{mode:?}: only {found} ways");
+        for (start, goal) in [(Cell::new(10, 10), Cell::new(10, 10)), (Cell::new(0, 0), Cell::new(width - 1, height - 1))] {
+            assert_eq!(world.terrain.way(start, goal), field_walk(map, start, goal), "{mode:?}");
+        }
+    }
+}
 
 #[test]
 fn a_squad_walks_round_a_wall_of_rock_through_its_gap() {

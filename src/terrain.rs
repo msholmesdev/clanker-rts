@@ -475,18 +475,11 @@ impl Terrain {
         let (Some(start), Some(goal)) = (self.map.cell_at(from), self.map.cell_at(to)) else {
             return Vec::new();
         };
-        let open = self.map.open_kinds();
-        let field = self.map.distance_field(&[goal], &open, Neighbors::Eight);
-        if field.distance(start).is_none() {
+        let Some(way) = self.way(start, goal) else {
             return Vec::new();
-        }
+        };
         // The cells of the way, then only the corners a straight walk cannot skip.
-        let mut cells = Vec::new();
-        let mut cell = start;
-        while let Some(next) = field.step_from(cell) {
-            cells.push(self.map.cell_rect(next).center());
-            cell = next;
-        }
+        let mut cells: Vec<Vec2> = way.iter().map(|cell| self.map.cell_rect(*cell).center()).collect();
         cells.push(to);
         let mut points = Vec::new();
         let mut anchor = from;
@@ -501,6 +494,89 @@ impl Terrain {
             i = j + 1;
         }
         points
+    }
+
+    /// The cells from `start` to `goal`, `start` left out: the walk down the
+    /// engine's distance field from `goal` (`Map::distance_field` with the open
+    /// kinds and `Neighbors::Eight`, then `DistanceField::step_from` from
+    /// `start`), cell for cell, without a field over the whole map. None where
+    /// the field gives `start` no distance.
+    ///
+    /// An A* search from `goal` toward `start`, by the steps of the field, with
+    /// the Chebyshev distance to `start` as its guess, which never says more
+    /// than the steps left and changes by at most one a step. It goes on until
+    /// every cell whose steps from `goal` and guess come to no more than
+    /// `start`'s steps is settled, which holds every cell of every shortest way
+    /// and so every cell the walk asks about; a cell not settled is not one
+    /// step nearer. A path across the map settles a fifth of the cells.
+    pub fn way(&self, start: Cell, goal: Cell) -> Option<Vec<Cell>> {
+        let (width, height) = (self.map.width() as i64, self.map.height() as i64);
+        let on = |col: i64, row: i64| (0..width).contains(&col) && (0..height).contains(&row);
+        let index = |col: i64, row: i64| (row * width + col) as usize;
+        let open = |col: i64, row: i64| on(col, row) && !self.map.is_solid(Cell::new(col as u32, row as u32));
+        if !on(i64::from(start.col), i64::from(start.row)) || !on(i64::from(goal.col), i64::from(goal.row)) {
+            return None;
+        }
+        // The field's steps from a cell, in its order: the sides up, left,
+        // right, down, then the corners up-left, up-right, down-left,
+        // down-right, a corner only with both cells beside it open.
+        const STEPS: [(i64, i64); 8] = [(0, -1), (-1, 0), (1, 0), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
+        let steps = |col: i64, row: i64| {
+            STEPS.into_iter().map(move |(dc, dr)| (col + dc, row + dr, dc, dr)).filter(move |&(c, r, dc, dr)| {
+                on(c, r) && (dc == 0 || dr == 0 || open(col + dc, row) && open(col, row + dr))
+            })
+        };
+        let guess = |col: i64, row: i64| {
+            (col - i64::from(start.col)).abs().max((row - i64::from(start.row)).abs()) as usize
+        };
+        let cells = (width * height) as usize;
+        let mut steps_to = vec![u32::MAX; cells];
+        let mut settled = vec![false; cells];
+        // Cells by their steps and guess together, each a bucket.
+        let mut buckets: Vec<Vec<(i64, i64)>> = Vec::new();
+        let (gc, gr) = (i64::from(goal.col), i64::from(goal.row));
+        steps_to[index(gc, gr)] = 0;
+        buckets.resize(guess(gc, gr) + 1, Vec::new());
+        buckets[guess(gc, gr)].push((gc, gr));
+        let mut bound: Option<usize> = None;
+        let mut f = 0;
+        while f < buckets.len() && bound.is_none_or(|bound| f <= bound) {
+            while let Some((col, row)) = buckets[f].pop() {
+                let at = index(col, row);
+                let g = steps_to[at];
+                if settled[at] || g as usize + guess(col, row) != f {
+                    continue;
+                }
+                settled[at] = true;
+                if (col, row) == (i64::from(start.col), i64::from(start.row)) {
+                    bound = Some(f);
+                }
+                for (c, r, _, _) in steps(col, row) {
+                    let next = index(c, r);
+                    if open(c, r) && g + 1 < steps_to[next] {
+                        steps_to[next] = g + 1;
+                        let nf = (g + 1) as usize + guess(c, r);
+                        if buckets.len() <= nf {
+                            buckets.resize(nf + 1, Vec::new());
+                        }
+                        buckets[nf].push((c, r));
+                    }
+                }
+            }
+            f += 1;
+        }
+        bound?;
+        let mut way = Vec::new();
+        let (mut col, mut row) = (i64::from(start.col), i64::from(start.row));
+        let mut left = steps_to[index(col, row)];
+        while left > 0 {
+            let (c, r, _, _) = steps(col, row)
+                .find(|&(c, r, _, _)| settled[index(c, r)] && steps_to[index(c, r)] == left - 1)
+                .expect("a settled cell one step nearer, on a shortest way");
+            way.push(Cell::new(c as u32, r as u32));
+            (col, row, left) = (c, r, left - 1);
+        }
+        Some(way)
     }
 
     /// Moves `pos` by `delta` along x, then along y, each only if it stays open.
