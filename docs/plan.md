@@ -4,6 +4,8 @@
 
 Written by session 10, 2026-11-29. Read this first, then the milestone in hand.
 
+- **Rollback** (session 22, 2026-12-02, at the owner's word: matches are for playing with friends, no ranked matchmaking): `Game::NETCODE` is `Netcode::Rollback` (the engine's A128) and `play` has the `direct` feature, so a match goes from player to player over iroh and SpacetimeDB only signs in, lists the matches and introduces the players. First measured too dear late in a match (rollback frames to 32 ms, from paths), so `Terrain::path` now walks an A* search in place of a field over the whole map, with the very same paths: the worst late rollback frame of two people is 5.4 ms. See "Rollback as built" at the end of "Multiplayer as built". The web page plays alone. Not pushed or tagged; nobody has played a match over iroh with this game.
+
 - **Sounds by place** (session 21, 2026-12-01, from the engine's A113 part 2, at the owner's word "Yes, do the RTS"): `Event::Shot` and `Event::TowerShot` carry where they were fired from, as `Blast` did, and `sound_at` places those three; `ear` is the middle of a seat's view. A seat hears a fight quieter the farther it is from its view and to its side: a quarter quieter and half to the side at the view's edge, silent past `HEARING`, the engine's default of 720 pixels, a screen and a half. The news has no place and is heard wherever a seat looks: a claim taken, a building lost, men under fire, hammers, recruits, the till, the win and the loss. `tests/seats.rs` checks it. In self-play of seed 1 to frame 7200 the most sounds at once went from 21 to 10 and the mix's peak from 0.84 to 0.54; but self-play never moves blue's camera from its fort, so 439 of its 792 shots and blasts were out of hearing, which a player looking at the fight would hear. `HEARING` is the number to change if distant fights should stay faint rather than silent. The owner has not heard it. The engine is pinned at 072deda, which is pushed, and that pin brings A125's sign-in and A127's build names into the next tagged release: publish the module again with it (`cargo ship module`), since A125's module refuses a build from before it.
 
 - **Field works** (session 20, 2026-12-01, at the owner's word, "a few things to do more than move units around"): the barricade, the buried charge, the lookout tower and the supply wagon, built by squads in the field, by the owner's plan `docs/field-works.md`. All four stages are built and committed; see "Field works as built" at the end for the decisions, the numbers and what is open.
@@ -442,6 +444,32 @@ Open:
 - A press and release inside one display frame is not seen, on the match screen or in the game: the window samples what is down once a frame. An automated check holds a button at least a frame (0.2 s works).
 - `clanker-rts` is on Maincloud (published 2026-11-30 at the owner's word, dashboard https://spacetimedb.com/clanker-rts), and `main` is pushed. Nobody has played a match through Maincloud yet, nor the web page. A release (`git tag vN`, `git push origin vN`) needs the engine's pinned commit pushed to its repository first: on 2026-11-30 the engine was 9 commits ahead of its origin, 8cce094 among them.
 - A frame where a box was dragged and squads move has one color off the palette (`look` of `sim run`), on either seat; the commit before this change has it too. (Fixed in session 16: the box and the selection marks are the palette's gold_light, the box with no fill.)
+
+### Rollback as built
+
+Session 22, 2026-12-02, from the engine's A128. The owner decided on 2026-12-02 that matches are only for playing with friends. `Game::NETCODE = Netcode::Rollback`, `play = { features = ["direct"] }` in `tools/Cargo.toml`, `net` a dev-dependency, the engine pinned at 3768640 (A135, pushed; e7f2ecd above it only changed the docs and was not pushed). A window steps each frame at once with its own input and a guess of the other's, and steps again, up to 12 frames, from a guess that proves wrong. The web page has no match screen and plays alone. `cargo play --connect` still plays a match in lockstep through the server, to try one.
+
+- **Tests.** `tests/rollback.rs`: two clients over the engine's link in memory, 2 to 6 frames late and a tenth of the packets lost, the mouse moving every frame so every guess is wrong, end on the world `sim` gives; and a link that dies.
+- **A link that dies.** In a match of two the other plays on (the engine's `net::direct`): after 12 frames unheard the window stands (`Waiting for player 2` after a second), and after `SILENT_POLLS`, five seconds, the silent seat is gone and holds `Input::NONE` from then on, the same frame on both sides. A link that closes says so at once. If red goes, red's computer does not come back (`give_way` is for good), so red's squads stand on their stances and blue can win; if blue goes, blue's squads stand and red plays on.
+- **Paths.** The first measure found late rollback frames of 19 to 32 ms with green and yellow thinking: `Terrain::path` built the engine's distance field over the whole map for every path, 0.8 ms, and a side's thought re-paths a score of squads on one step. `Terrain::way` now gives the same cells as that field's walk by an A* search from the goal with the Chebyshev distance as its guess, run until every cell on any shortest way is settled, which holds every cell the walk asks about. A path across the map is 0.3 to 0.4 ms of search and about as much again of smoothing its corners. `tests/squads.rs` checks it cell for cell against the field on every map; `cargo sim check` gives the same hashes as before (`match` 1800 frames fb43e4d13731329b; `teams` with every side the computer 9000 frames b9707251b0e14dfa), and self-play the same matches.
+- **The cost.** `a_late_rollback_frame_costs_less_than_half_a_display_frame` (ignored; release, `cargo test --release --test rollback -- --ignored --nocapture`, 70 s) plays each mode by the Desperado to its end and every third frame times a rollback frame: the state of 8 frames back copied and 9 steps, each from a copy, as `RollbackLink` does; a slow one is timed five times and the fastest kept, since the machine was busy. "People" turns blue's and red's computers off in what is timed, as in a match of two people. It fails over 8 ms. Median / worst, ms, 2026-12-02:
+
+  | | people | every side the computer | before the paths, people |
+  |---|---|---|---|
+  | Duel, seeds 1 and 2 | 0.16 / 0.95, 0.17 / 1.72 | 0.16 / 1.99, 0.17 / 1.85 | 0.16 / 6.6, 0.17 / 5.7 |
+  | Three Forks, seed 4 | 0.19 / 2.06 | 0.19 / 2.64 | 0.19 / 7.6 |
+  | Allies, seed 2 | 0.34 / 2.75 | 0.35 / 7.78 | 0.43 / 18.9 |
+  | Free for all, seed 1 | 0.26 / 5.42 | 0.26 / 6.49 | 0.28 / 27.1 |
+  | Teams, seed 3 | 0.31 / 4.97 | 0.33 / 7.93 | 0.37 / 31.9 |
+
+  The hash of a settled state, once a second, is 0.1 to 0.2 ms, under 1 at worst. The worst frames are still a side's thought, every `think_every` steps, every side on the same step: 20 to 25 paths. The engine's guide asks a step under a millisecond, which a thought is not.
+
+Open:
+
+- Nobody has played a match over iroh with this game, and neither the engine's `direct-check` nor `player-check --direct` takes a game by name: they play the duel toy. The owner should play one with a friend: `cargo ship`, then each runs the player.
+- `clanker-rts` on Maincloud needs `cargo ship module` again with the build that plays by rollback (it shows the players each other's addresses), and a release; both are the owner's.
+- A sound of a guessed frame that proves wrong has played. The win and the loss show from the frame the fort falls, which a wrong guess could show for a frame; it has not been seen.
+- Cheaper still, if a thought must be under a millisecond: smoothing a path's corners checks the straight line to each cell in turn, and spreading the sides' thoughts over different steps would cut the worst, though session 13 found the order of thoughts changes who wins in self-play.
 
 ## The computer's levels as built
 

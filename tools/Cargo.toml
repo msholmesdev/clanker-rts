@@ -23,13 +23,15 @@ test = false
 name = "ship"
 test = false
 
-# `play`'s `net` feature is the lockstep client of A97, on every target: two
-# players, blue and red, over the game's SpacetimeDB database (`Game::SERVER`).
-# It gives `cargo play --connect`, and the shipped player and the web page the
-# engine's match screen (A120): play alone, host a match, or join one.
+# `play`'s `direct` feature is the rollback client of A128, which has `net` in
+# it: two players, blue and red, whose inputs go from one to the other over
+# iroh, found through the game's SpacetimeDB database (`Game::SERVER`). It gives
+# the shipped desktop player the engine's match screen (A120): play alone, host
+# a match, or join one; the web page plays alone. `cargo play --connect` still
+# plays a match in lockstep through the server, to try one.
 [dependencies]
 rts.workspace = true
-play = { workspace = true, features = ["net"] }
+play = { workspace = true, features = ["direct"] }
 
 # The tools that run on this machine only. `player` also builds for the browser,
 # where these are not needed.

@@ -466,14 +466,21 @@ impl Game for World {
     /// always the computer's: the engine's match waits for every seat, so a
     /// seat a side would keep a match of one person from starting.
     const PLAYERS: u32 = SEATS as u32;
-    /// Where a match of two is played: the game's own database (the engine's
-    /// A119). `cargo ship module` publishes the lockstep module to it, and
-    /// `cargo play --connect URI` plays in the database of this name on another
-    /// server, as a local one.
+    /// Where a match of two is found: the game's own database (the engine's
+    /// A119), which signs the players in, lists the matches and shows the two
+    /// players each other's addresses. `cargo ship module` publishes the
+    /// engine's module to it, and `cargo play --connect URI` plays a match in
+    /// lockstep through the database of this name on another server, as a
+    /// local one, to try it.
     const SERVER: Option<Server> = Some(Server {
         uri: "https://maincloud.spacetimedb.com",
         database: "clanker-rts",
     });
+    /// The match itself goes from player to player over iroh, by rollback (the
+    /// engine's A128): each window steps at once with its own input and a guess
+    /// of the other's, and steps again from a guess that proves wrong. On the
+    /// desktop alone; the web page plays alone.
+    const NETCODE: Netcode = Netcode::Rollback;
 
     type Tuning = Tuning;
     type Event = Event;
