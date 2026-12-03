@@ -11,7 +11,14 @@ v0.3, dated today, and commits nothing. -->
 
 ## Gameplay
 
+- A match with a friend goes from your computer to theirs: your orders are played the moment you give them, with no delay.
+- Squads find their way round the mesas faster, so a big battle no longer hitches when the computer gives its orders.
+
 ## Interface
+
+- Esc opens a menu: Resume, the sound, and Exit. In a match it pauses the game for both players.
+- A friend who drops out of a match pauses it, and can rejoin from their match screen while it is paused.
+- The web page plays alone: matches with friends are in the desktop game.
 
 ## Fixes
 
