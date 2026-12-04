@@ -112,6 +112,10 @@ const BUILD_STEP: f32 = 32.0;
 /// On the works' page, the recruit row is a button a work, each with its cost,
 /// greyed when it cannot be placed now.
 pub fn buttons(world: &World, seat: usize) -> Vec<Button> {
+    if !world.seated(seat) {
+        // A seat whose side is not in the match watches.
+        return Vec::new();
+    }
     let team = Team::of_seat(seat);
     let money = world.economy.money(team);
     let control = &world.controls[seat];
@@ -259,7 +263,11 @@ pub fn draw(d: &mut DrawList, world: &World, seat: usize) {
                 centered(d, VIEW_H / 2.0 - 8.0, "PAUSED", GOLD);
                 centered(d, VIEW_H / 2.0 + 6.0, "Enter to ride on", TEXT);
             }
-            if !world.terrain.stands(team) {
+            if !world.seated(seat) {
+                d.rect(Rect::new(0.0, 14.0, SCREEN_W, 30.0), Color::rgba(26, 28, 44, 190)).tag("hud", 0);
+                centered(d, 18.0, &format!("{} HAS NO FORT HERE", team.name().to_uppercase()), GOLD);
+                centered(d, 30.0, "You watch this match.", TEXT);
+            } else if !world.terrain.stands(team) {
                 // Out while the match goes on: the others fight it out.
                 d.rect(Rect::new(0.0, 14.0, SCREEN_W, 30.0), Color::rgba(26, 28, 44, 190)).tag("hud", 0);
                 centered(d, 18.0, "YOUR FORT HAS FALLEN", Color::hex(0xec6a5e));
@@ -269,8 +277,12 @@ pub fn draw(d: &mut DrawList, world: &World, seat: usize) {
         }
         Screen::Won | Screen::Lost => {
             draw_panel(d, world, seat);
-            let won = world.winner == Some(world.terrain.alliance(team));
-            draw_end(d, world, won, team);
+            if world.seated(seat) {
+                let won = world.winner == Some(world.terrain.alliance(team));
+                draw_end(d, world, won, team);
+            } else {
+                draw_watched_end(d, world);
+            }
         }
     }
 }
@@ -322,6 +334,23 @@ fn draw_end(d: &mut DrawList, world: &World, won: bool, team: Team) {
         ("YOUR FORT HAS FALLEN".to_string(), line)
     };
     centered(d, 82.0, &title, if won { Color::hex(0xfff0a0) } else { Color::hex(0xec6a5e) });
+    centered(d, 102.0, &line, TEXT);
+    centered(d, 150.0, "Click or press Enter for the title", DIM);
+}
+
+/// The end as a seat that watched sees it: who holds the territory.
+fn draw_watched_end(d: &mut DrawList, world: &World) {
+    let terrain = &world.terrain;
+    let winners: Vec<Team> =
+        terrain.teams().into_iter().filter(|team| world.winner == Some(terrain.alliance(*team))).collect();
+    d.rect(Rect::new(0.0, 0.0, SCREEN_W, VIEW_H), Color::rgba(26, 28, 44, 150)).tag("hud", 0);
+    d.gradient(Rect::new(0.0, 70.0, SCREEN_W, 56.0), &[PANEL, Color::hex(0x4a2c1c), PANEL]).tag("hud", 0);
+    let line = match winners.as_slice() {
+        [] => "No one holds the territory.".to_string(),
+        [one] => format!("{} holds the territory.", capital(one.name())),
+        many => format!("{} hold the territory.", capital(&names(many))),
+    };
+    centered(d, 82.0, "THE MATCH IS OVER", GOLD);
     centered(d, 102.0, &line, TEXT);
     centered(d, 150.0, "Click or press Enter for the title", DIM);
 }
@@ -380,8 +409,8 @@ pub fn mode_at(pointer: (i32, i32)) -> Option<Mode> {
     mode_buttons().find(|(_, r)| r.contains(p)).map(|(mode, _)| mode)
 }
 
-/// The title, with who rides for red: a second player once seat 1 has given
-/// input, the computer, or no one.
+/// The title, with the computer's level for seat 0 while it rides for a side,
+/// or who rides with and against the seat (`riders_line`).
 fn draw_title(d: &mut DrawList, world: &World, seat: usize) {
     let tick = world.tick;
     d.rect(Rect::new(0.0, 0.0, SCREEN_W, SCREEN_H), Color::rgba(26, 28, 44, 170)).tag("hud", 0);
@@ -426,12 +455,7 @@ fn draw_title(d: &mut DrawList, world: &World, seat: usize) {
         centered(d, prompt, "Click or press Enter to ride", TEXT);
     }
     if levels.is_empty() {
-        let riders = match seat {
-            0 => format!("You ride for blue. Red: {}", red_rider(world)),
-            _ if world.terrain.foes(Team::Red, Team::Blue) => "You ride for red, against blue".to_string(),
-            _ => "You ride for red, beside blue".to_string(),
-        };
-        centered(d, VIEW_H + 24.0, &riders, DIM);
+        centered(d, VIEW_H + 24.0, &riders_line(world, seat), DIM);
         return;
     }
     // The computer's level, the one chosen lit, the one under the pointer
@@ -503,10 +527,36 @@ pub fn red_rider(world: &World) -> &'static str {
     }
 }
 
+/// The title's line under the prompt for a seat with no level to choose:
+/// in a duel, blue's says who rides for red; else a seat's side, its allies
+/// and its foes, or that it watches when its side is not in the mode.
+fn riders_line(world: &World, seat: usize) -> String {
+    let team = Team::of_seat(seat);
+    let terrain = &world.terrain;
+    if !world.seated(seat) {
+        return format!("No {} fort here: you watch, or pick a bigger match", team.name());
+    }
+    if seat == 0 && terrain.teams().len() == 2 {
+        return format!("You ride for blue. Red: {}", red_rider(world));
+    }
+    let others: Vec<Team> = terrain.teams().into_iter().filter(|other| *other != team).collect();
+    let foes: Vec<Team> = others.iter().copied().filter(|other| terrain.foes(*other, team)).collect();
+    let allies: Vec<Team> = others.iter().copied().filter(|other| !terrain.foes(*other, team)).collect();
+    if allies.is_empty() {
+        format!("You ride for {}, against {}", team.name(), names(&foes))
+    } else {
+        format!("You ride for {}, with {}, against {}", team.name(), names(&allies), names(&foes))
+    }
+}
+
 fn draw_panel(d: &mut DrawList, world: &World, seat: usize) {
     d.rect(Rect::new(0.0, VIEW_H, SCREEN_W, SCREEN_H - VIEW_H), PANEL).tag("hud", 0);
     d.rect(Rect::new(0.0, VIEW_H, SCREEN_W, 1.0), PANEL_EDGE).tag("hud", 0);
     draw_minimap(d, world, seat);
+    if !world.seated(seat) {
+        // A seat that watches has nothing to select, spend or press.
+        return;
+    }
     draw_selection(d, world, seat);
     draw_money(d, world, seat);
     for button in buttons(world, seat) {

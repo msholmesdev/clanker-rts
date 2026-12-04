@@ -17,7 +17,8 @@ pub enum Team {
     Blue,
     /// Seat 1: the computer, until a person in seat 1 gives input.
     Red,
-    /// The computer's, in a match of three or four.
+    /// Seats 2 and 3, in a match of three or four: the computer, until a
+    /// person in its seat gives input.
     Green,
     Yellow,
 }
@@ -48,7 +49,7 @@ impl Team {
     }
 
     /// 0 for blue, 1 red, 2 green and 3 yellow: the index of its side in a
-    /// list of `TEAMS`, and for blue and red its player's seat.
+    /// list of `TEAMS`, and its player's seat.
     pub fn index(self) -> usize {
         match self {
             Team::Blue => 0,
@@ -68,9 +69,11 @@ impl Team {
         }
     }
 
-    /// The side the player in `seat` plays: 0 blue, 1 red, in every mode.
+    /// The side the player in `seat` plays, in every mode: 0 blue, 1 red,
+    /// 2 green and 3 yellow. A seat whose side has no fort in the mode, green
+    /// and yellow in a duel, watches.
     pub fn of_seat(seat: usize) -> Team {
-        if seat == 0 { Team::Blue } else { Team::Red }
+        Team::ALL[seat.min(TEAMS - 1)]
     }
 
     /// The team's color on the minimap, the rings and the bars.

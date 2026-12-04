@@ -1,7 +1,8 @@
-//! Two seats (the engine's A128, rollback): seat 0 plays blue and seat 1 red, each with its
-//! own camera, selection, panel and previous input. Red's computer plays red
-//! until seat 1 gives any input, and then gives it over. Each seat hears its
-//! own side's news, and its own win or loss.
+//! Four seats (the engine's A128, rollback): seat 0 plays blue, 1 red, 2
+//! green and 3 yellow, each with its own camera, selection, panel and previous
+//! input. A side's computer plays it until its seat gives any input, and then
+//! gives it over; a seat whose side is not in the mode watches. Each seat
+//! hears its own side's news, and its own win or loss.
 
 mod common;
 
@@ -9,6 +10,7 @@ use engine::prelude::*;
 use rts::hud::{self, Action};
 use rts::squads::{Kind, Order, Team};
 use rts::view::{self, SCREEN_W, VIEW_H};
+use rts::modes::Mode;
 use rts::{Event, Screen, Tuning, World};
 
 /// A step with each seat's input.
@@ -21,12 +23,16 @@ fn step2(world: &mut World, blue: Input, red: Input) -> Vec<Event> {
     events
 }
 
-/// One seat's input, the other holding nothing.
+/// One seat's input, the others holding nothing.
 fn as_seat(world: &mut World, seat: usize, input: Input) -> Vec<Event> {
-    match seat {
-        0 => step2(world, input, Input::NONE),
-        _ => step2(world, Input::NONE, input),
+    let mut inputs = [Input::NONE; 4];
+    inputs[seat] = input;
+    let mut events = Vec::new();
+    world.step_players(&inputs, &mut events);
+    if let Err(problem) = world.check_invariants() {
+        panic!("{problem}");
     }
+    events
 }
 
 /// A left or right click by `seat` at a pixel: down a step, up a step.
@@ -65,7 +71,7 @@ fn texts(world: &World, seat: u32) -> Vec<String> {
 #[test]
 fn red_s_computer_plays_until_seat_one_gives_input_then_gives_it_over() {
     let mut world = World::new(1, Tuning::default());
-    assert_eq!(World::PLAYERS, 2);
+    assert_eq!(World::PLAYERS, 4);
     assert!(world.tuning.ai.red, "the tuning has the computer play red");
     for _ in 0..30 {
         step2(&mut world, Input::NONE, Input::NONE);
@@ -278,6 +284,102 @@ fn each_seat_s_cursor_is_drawn_at_the_live_mouse_not_where_the_state_has_it() {
     let mut list = DrawList::new();
     world.draw_cursor(0, Some(over), &mut list);
     assert_eq!(cursors(&list)[0].0, "cursor_attack", "over a foe at {over:?}");
+}
+
+/// A world of `mode` on the title, from the tuning's defaults.
+fn of_mode(mode: Mode) -> World {
+    World::new(1, Tuning { mode, ..Tuning::default() })
+}
+
+#[test]
+fn seats_two_and_three_ride_for_green_and_yellow_once_they_give_input() {
+    let mut world = of_mode(Mode::Teams);
+    for seat in 0..4 {
+        assert_eq!(world.controls[seat].team, Team::of_seat(seat));
+        assert!(world.seated(seat));
+    }
+    assert_eq!(Team::of_seat(2), Team::Green);
+    assert_eq!(Team::of_seat(3), Team::Yellow);
+    // Each seat looks at its own fort.
+    for seat in 0..4 {
+        let fort = world.terrain.fort(Team::of_seat(seat)).pos;
+        let middle = world.controls[seat].camera + vec2(SCREEN_W / 2.0, VIEW_H / 2.0);
+        assert!(middle.distance(fort) < 260.0, "seat {seat} looks at {middle:?}, its fort at {fort:?}");
+    }
+    assert!(world.ai.side(Team::Green).on && world.ai.side(Team::Yellow).on);
+    for _ in 0..10 {
+        as_seat(&mut world, 3, Input::AWAY);
+    }
+    assert!(world.ai.side(Team::Yellow).on, "a seat away is no person");
+
+    as_seat(&mut world, 2, common::at((100, 100)));
+    assert!(world.controls[2].played);
+    assert!(!world.ai.side(Team::Green).on, "green's computer gave way to seat 2");
+    assert!(world.ai.side(Team::Yellow).on);
+    assert!(texts(&world, 2).iter().any(|t| t == "You ride for green, with blue, against red and yellow"));
+    as_seat(&mut world, 3, common::at((100, 100)));
+    assert!(!world.ai.side(Team::Yellow).on, "yellow's computer gave way to seat 3");
+
+    // Seat 2's panel recruits for green.
+    as_seat(&mut world, 2, Input { start: true, ..Input::NONE });
+    assert_eq!(world.screen, Screen::Play);
+    world.economy.money = [0, 0, 1000, 0];
+    let button = hud::button(&world, 2, Action::Recruit { kind: Kind::Pistolero });
+    assert!(button.enabled);
+    let c = button.rect.center();
+    let events = click_as(&mut world, 2, (c.x as i32, c.y as i32), false);
+    assert!(events.iter().any(|e| matches!(e, Event::Enlisted { team: Team::Green, kind: Kind::Pistolero })));
+    assert!(world.economy.money(Team::Green) < 1000);
+}
+
+#[test]
+fn a_seat_whose_side_has_no_fort_in_the_mode_watches() {
+    let mut world = of_mode(Mode::Duel);
+    assert!(!world.seated(2) && !world.seated(3));
+    as_seat(&mut world, 2, common::at((100, 100)));
+    assert!(texts(&world, 2).iter().any(|t| t == "No green fort here: you watch, or pick a bigger match"));
+    // A watcher may still choose a bigger match on the title.
+    let (_, r) = hud::mode_buttons().find(|(mode, _)| *mode == Mode::Three).expect("the button");
+    let c = r.center();
+    click_as(&mut world, 2, (c.x as i32, c.y as i32), false);
+    assert_eq!(world.tuning.mode, Mode::Three);
+    assert!(world.seated(2) && !world.seated(3));
+    assert!(!world.ai.side(Team::Green).on, "seat 2 kept its side through the new match");
+
+    // In play a watcher has no buttons, says so, and orders nothing.
+    as_seat(&mut world, 3, Input { start: true, ..Input::NONE });
+    assert_eq!(world.screen, Screen::Play);
+    assert!(hud::buttons(&world, 3).is_empty());
+    assert!(texts(&world, 3).iter().any(|t| t == "YELLOW HAS NO FORT HERE"));
+    let before = world.squads.clone();
+    click_as(&mut world, 3, (240, 120), false);
+    click_as(&mut world, 3, (300, 150), true);
+    assert!(world.controls[3].selected.is_empty());
+    assert_eq!(world.squads.len(), before.len());
+
+    // The end, as a watcher sees it.
+    for fort in &mut world.terrain.forts {
+        if fort.team != Team::Blue {
+            fort.hp = 0.0;
+        }
+    }
+    as_seat(&mut world, 0, Input::NONE);
+    assert_eq!(world.screen, Screen::Won);
+    let seen = texts(&world, 3);
+    assert!(seen.iter().any(|t| t == "THE MATCH IS OVER"), "{seen:?}");
+    assert!(seen.iter().any(|t| t == "Blue holds the territory."), "{seen:?}");
+}
+
+#[test]
+fn a_match_of_four_tracks_passes_the_determinism_restore_and_per_step_checks() {
+    let tuning = Tuning { start: "match".into(), mode: Mode::Teams, ..Tuning::default() };
+    let script = Script::parse_inline(
+        "@200,100:20 mouse_left@120,60:3 wait:100          | @240,120:10 mouse_left@300,90:3 wait:100          | @220,110:10 mouse_left@200,80:3 @300,100:3 mouse_right@300,150:2 wait:100          | away:30 @240,120:10 mouse_left@330,180:3 mouse_right@100,120:2 wait:100",
+    )
+    .expect("a valid script");
+    let run = Run::<World>::new(3, tuning, script);
+    check_determinism(&run).expect("the same every time");
+    check_restore(&run).expect("the same from a saved state");
 }
 
 #[test]

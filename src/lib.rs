@@ -162,8 +162,8 @@ pub enum Screen {
 /// for the battle does not.
 pub const END_HOLD: u32 = 60;
 
-/// The players: seat 0 blue, seat 1 red.
-pub const SEATS: usize = 2;
+/// The players: seat 0 blue, 1 red, 2 green and 3 yellow (`Team::of_seat`).
+pub const SEATS: usize = 4;
 
 /// The whole state of the game.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -187,7 +187,7 @@ pub struct World {
     pub economy: Economy,
     /// The computer's mind, a side.
     pub ai: Ai,
-    /// Each seat's hand, by seat: blue's, then red's.
+    /// Each seat's hand, by seat: blue's, red's, green's, then yellow's.
     pub controls: [Control; SEATS],
     /// The works being built in the field.
     #[serde(default)]
@@ -298,17 +298,26 @@ impl World {
         }
     }
 
-    /// Red's computer stops, and forgets its duties, once a person plays seat
-    /// 1. Blue's, in self-play, plays on beside seat 0, as it always has.
+    /// The computer of red, green or yellow stops, and forgets its duties,
+    /// once a person plays its seat. Blue's, in self-play, plays on beside
+    /// seat 0, as it always has.
     fn give_way(&mut self) {
-        let red = Team::Red.index();
-        if self.controls[red].played && self.ai.sides[red].on {
-            self.ai.sides[red].stand_down();
+        for seat in 1..SEATS {
+            let side = Team::of_seat(seat).index();
+            if self.controls[seat].played && self.ai.sides[side].on {
+                self.ai.sides[side].stand_down();
+            }
         }
     }
 
-    /// Whether a person plays `seat`: seat 0 always, seat 1 once it has given
-    /// input.
+    /// Whether `seat`'s side is in the match, with a fort: a seat whose side
+    /// is not, green or yellow in a duel, watches.
+    pub fn seated(&self, seat: usize) -> bool {
+        self.terrain.teams().contains(&Team::of_seat(seat))
+    }
+
+    /// Whether a person plays `seat`: seat 0 always, the others once they
+    /// have given input.
     pub fn person(&self, seat: usize) -> bool {
         seat == 0 || self.controls[seat].played
     }
@@ -461,12 +470,13 @@ impl Game for World {
     const CANVAS_SIZE: (u32, u32) = (480, 270);
     const POINTER: bool = true;
     const KEYS: bool = true;
-    /// Blue and red. Seat 1 holds nothing in a game of one player, and red's
-    /// computer plays it. Green and yellow, in a match of three or four, are
-    /// always the computer's: the engine's match waits for every seat, so a
-    /// seat a side would keep a match of one person from starting.
+    /// Blue, red, green and yellow. A seat no person plays holds nothing, or
+    /// `away` in a match, and its side's computer plays it. A hosted match
+    /// waits on the engine's front until all four seats are taken or the host
+    /// chooses `Start with N players` (the engine's A134), so two to four
+    /// people play, and the mode is chosen on the title after.
     const PLAYERS: u32 = SEATS as u32;
-    /// A match of two is found in the hub every game shares (the engine's
+    /// A match is found in the hub every game shares (the engine's
     /// A140), which lists the matches and shows the two players each other's
     /// addresses, so the game names no server and has no module of its own.
     /// The match itself goes from player to player over iroh, by rollback (the
@@ -499,7 +509,7 @@ impl Game for World {
             wagons: Wagons::default(),
             economy,
             ai: Ai::default(),
-            controls: [Control::new(Team::Blue, Vec2::ZERO), Control::new(Team::Red, Vec2::ZERO)],
+            controls: Team::ALL.map(|team| Control::new(team, Vec2::ZERO)),
             works: Works::default(),
             winner: None,
         };
@@ -510,17 +520,24 @@ impl Game for World {
                 world.screen = Screen::Play;
             }
         }
-        // Red's view is the twin of blue's about their forts: at its own fort
-        // in a match, and in a duel the point twin of blue's.
+        // Each other side's view is the twin of blue's about their forts: at
+        // its own fort in a match, and in a duel red's the point twin of
+        // blue's. A seat that watches looks where blue does.
         let middle = world.controls[0].camera + vec2(view::SCREEN_W / 2.0, view::VIEW_H / 2.0);
-        let (blue, red) = (world.terrain.fort(Team::Blue), world.terrain.fort(Team::Red));
-        world.controls[1].camera = view::centered_on(red.pos + terrain::twin_offset(blue, red, middle - blue.pos));
+        let blue = world.terrain.fort(Team::Blue).clone();
+        for seat in 1..SEATS {
+            let team = Team::of_seat(seat);
+            world.controls[seat].camera = match world.terrain.forts.iter().find(|fort| fort.team == team) {
+                Some(fort) => view::centered_on(fort.pos + terrain::twin_offset(&blue, fort, middle - blue.pos)),
+                None => world.controls[0].camera,
+            };
+        }
         world
     }
 
-    /// Seat 0 alone, seat 1 holding nothing.
+    /// Seat 0 alone, the others holding nothing.
     fn step(&mut self, input: &Input, events: &mut Vec<Event>) {
-        self.step_players(&[*input, Input::NONE], events);
+        self.step_players(&[*input, Input::NONE, Input::NONE, Input::NONE], events);
     }
 
     /// Either seat starts, pauses, resumes and leaves the end. In play, every
@@ -706,9 +723,11 @@ impl Game for World {
         for (seat, control) in self.controls.iter().enumerate() {
             self.check_control(seat, control)?;
         }
-        let red = Team::Red.index();
-        if self.controls[red].played && self.ai.sides[red].on {
-            return Err("a person plays seat 1, and red's computer is still on".into());
+        for seat in 1..SEATS {
+            let team = Team::of_seat(seat);
+            if self.controls[seat].played && self.ai.sides[team.index()].on {
+                return Err(format!("a person plays seat {seat}, and {}'s computer is still on", team.name()));
+            }
         }
         for pair in self.squads.windows(2) {
             if pair[0].id >= pair[1].id {

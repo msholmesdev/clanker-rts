@@ -1,6 +1,7 @@
 //! The kinds of match, by the tuning's `mode`: which map, which side has
-//! which of its forts, and who is allied with whom. Seat 0 plays blue and seat
-//! 1 red in every mode; green and yellow are the computer's.
+//! which of its forts, and who is allied with whom. Seat 0 plays blue, 1 red, 2
+//! green and 3 yellow in every mode; a side no person plays is the
+//! computer's, and a seat whose side is not in the mode watches.
 //!
 //! A map's forts are its spawns `fort_1` to `fort_4`, numbered by place, not
 //! by side: Twin Mesas' west and east; Three Forks' west, north-east and

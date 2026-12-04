@@ -53,7 +53,7 @@ fn player(uri: &str, seed: u64, token: String, log: &str) -> Result<Player<World
     let uri = uri.to_string();
     let database = net::HUB_DATABASE;
     let open: OpenLobby = Box::new(move |given: &str| {
-        Box::new(net::DirectLobby::open(&uri, database, World::NAME, Some(given), net::Reach::Local))
+        Box::new(net::DirectLobby::open(&uri, database, World::NAME, Some(given), net::Reach::Local, World::PLAYERS))
     });
     let mut player = Player::with_lobby(seed, false, Box::new(NoSaves), Box::new(GivenToken(token)), open)
         .map_err(|error| error.what)?;
@@ -305,6 +305,10 @@ fn run() -> Result<(), String> {
         screens[1].iter().any(|line| line.contains(&join))
     })?;
     choose(&mut guest, &join)?;
+    // The match has four seats: the host waits for more until it starts with
+    // the two (the engine's A134), and the two seats past them are away.
+    wait(&mut [&mut host, &mut guest], "the guest seated", |screens| has_row(&screens[0], "Start with 2 players"))?;
+    choose(&mut host, "Start with 2 players")?;
     wait(&mut [&mut host, &mut guest], "the match beginning", |screens| screens.iter().all(Vec::is_empty))?;
     if (host.match_seat(), guest.match_seat()) != (Some(0), Some(1)) {
         return Err(format!("the seats are {:?} and {:?}", host.match_seat(), guest.match_seat()));
