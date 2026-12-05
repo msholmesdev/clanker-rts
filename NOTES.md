@@ -11,14 +11,20 @@ v0.3, dated today, and commits nothing. -->
 
 ## Gameplay
 
+## Interface
+
+## Fixes
+
+# v6 · 2026-12-05
+
+## Gameplay
+
 - A match with friends holds up to four players: green and yellow can be people too, so 2v2, 1v1v1 and four alone work with friends. Any side no one plays is the computer's.
 
 ## Interface
 
 - A hosted match no longer starts as soon as one friend joins: it waits for up to four players, and the host picks "Start with 2 players" (or 3) to go.
 - A player whose side has no fort in the chosen match, green or yellow in a 1v1, watches it; the title tells them, and they can pick a bigger match.
-
-## Fixes
 
 # v5 · 2026-12-03
 
